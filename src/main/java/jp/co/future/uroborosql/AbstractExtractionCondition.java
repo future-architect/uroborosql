@@ -7,13 +7,17 @@
 package jp.co.future.uroborosql;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.StreamSupport;
 
 import jp.co.future.uroborosql.context.ExecutionContext;
 import jp.co.future.uroborosql.fluent.ExtractionCondition;
 import jp.co.future.uroborosql.mapping.TableMetadata;
+import jp.co.future.uroborosql.parameter.ArrayBindValue;
 import jp.co.future.uroborosql.utils.CaseFormat;
 import jp.co.future.uroborosql.utils.ObjectUtils;
 
@@ -287,6 +291,84 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new NotIn<>(col, valueList));
 		this.useOperator = true;
 		return (T) this;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#inArray(java.lang.String, java.lang.Object[])
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public <V> T inArray(final String col, final V... values) {
+		return inArray(col, Arrays.asList(values));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#inArray(java.lang.String, java.lang.Iterable)
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public <V> T inArray(final String col, final Iterable<V> valueList) {
+		var valueArray = toArrayBindValue(col, valueList);
+		if (valueArray.isEmpty()) {
+			return in(col, valueList);
+		}
+		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new InArray(col, valueArray.orElseThrow()));
+		this.useOperator = true;
+		return (T) this;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#notInArray(java.lang.String, java.lang.Object[])
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public <V> T notInArray(final String col, final V... values) {
+		return notInArray(col, Arrays.asList(values));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#notInArray(java.lang.String, java.lang.Iterable)
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public <V> T notInArray(final String col, final Iterable<V> valueList) {
+		var valueArray = toArrayBindValue(col, valueList);
+		if (valueArray.isEmpty()) {
+			return notIn(col, valueList);
+		}
+		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new NotInArray(col, valueArray.orElseThrow()));
+		this.useOperator = true;
+		return (T) this;
+	}
+
+	/**
+	 * 値の集合を、対象カラムの型にあわせた配列バインド用の値に変換する.
+	 *
+	 * @param col bind column name
+	 * @param valueList 値の集合
+	 * @return 配列バインド用の値. 配列バインドをサポートしていないDB、またはカラムの型の場合は空のOptional
+	 */
+	private Optional<ArrayBindValue> toArrayBindValue(final String col, final Iterable<?> valueList) {
+		var dialect = agent().getSqlConfig().getDialect();
+		if (!dialect.supportsArrayBind()) {
+			return Optional.empty();
+		}
+		var camelColName = CaseFormat.CAMEL_CASE.convert(col);
+		// 配列の要素型は値のJava型ではなくカラムの型から決める。値の型から決めると、カラムの型と一致しない場合に比較演算子が解決できずSQLエラーになるDBがあるため
+		return tableMetadata().getColumns().stream()
+				.filter(column -> column.getCamelColumnName().equals(camelColName))
+				.findFirst()
+				.flatMap(column -> dialect.getArrayElementTypeName(column.getDataType()))
+				.map(typeName -> new ArrayBindValue(typeName,
+						StreamSupport.stream(valueList.spliterator(), false).toArray()));
 	}
 
 	/**
@@ -928,6 +1010,78 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 		@Override
 		public String getOperator() {
 			return "NOT IN";
+		}
+	}
+
+	/**
+	 * In Operator（配列バインド）
+	 */
+	public static class InArray extends Operator {
+		protected final ArrayBindValue valueArray;
+
+		/**
+		 * Constructor
+		 *
+		 * @param col bind column name
+		 * @param valueArray 配列バインド用の値
+		 */
+		public InArray(final String col, final ArrayBindValue valueArray) {
+			super(col);
+			this.valueArray = valueArray;
+		}
+
+		/**
+		 * 配列バインド用の値を取得する
+		 *
+		 * @return 配列バインド用の値
+		 */
+		public ArrayBindValue getValueArray() {
+			return valueArray;
+		}
+
+		/**
+		 * {@inheritDoc}
+		 *
+		 * @see jp.co.future.uroborosql.AbstractExtractionCondition.Operator#getOperator()
+		 */
+		@Override
+		public String getOperator() {
+			return "= ANY";
+		}
+
+		/**
+		 * {@inheritDoc}
+		 *
+		 * @see jp.co.future.uroborosql.AbstractExtractionCondition.Operator#toConditionString()
+		 */
+		@Override
+		public String toConditionString() {
+			return " " + getOperator() + "(" + wrap(getCol(), "valueArray") + ")";
+		}
+	}
+
+	/**
+	 * Not In Operator（配列バインド）
+	 */
+	public static class NotInArray extends InArray {
+		/**
+		 * Constructor
+		 *
+		 * @param col bind column name
+		 * @param valueArray 配列バインド用の値
+		 */
+		public NotInArray(final String col, final ArrayBindValue valueArray) {
+			super(col, valueArray);
+		}
+
+		/**
+		 * {@inheritDoc}
+		 *
+		 * @see jp.co.future.uroborosql.AbstractExtractionCondition.InArray#getOperator()
+		 */
+		@Override
+		public String getOperator() {
+			return "<> ALL";
 		}
 	}
 

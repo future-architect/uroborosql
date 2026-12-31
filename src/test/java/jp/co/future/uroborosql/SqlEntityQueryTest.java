@@ -16,6 +16,7 @@ import jp.co.future.uroborosql.exception.DataNonUniqueException;
 import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.exception.UroborosqlSQLException;
 import jp.co.future.uroborosql.model.Product;
+import jp.co.future.uroborosql.parameter.ArrayBindValue;
 
 public class SqlEntityQueryTest extends AbstractDbTest {
 
@@ -477,6 +478,48 @@ public class SqlEntityQueryTest extends AbstractDbTest {
 				.hint("IX_PRODUCT")
 				.collect();
 		assertThat(products.size(), is(2));
+	}
+
+	/**
+	 * 配列バインドをサポートしないDBでは、inArray / notInArray が in / notIn と同じ結果になること（in句へのフォールバック）
+	 */
+	@Test
+	void testInArrayFallback() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		assertThat(config.getDialect().supportsArrayBind(), is(false));
+
+		var all = agent.query(Product.class).count();
+		assertThat(agent.query(Product.class).inArray("product_id", 0, 1).count(), is(2L));
+		assertThat(agent.query(Product.class).inArray("product_id", List.of(0, 1)).count(), is(2L));
+		assertThat(agent.query(Product.class).notInArray("product_id", 0, 1).count(), is(all - 2));
+		assertThat(agent.query(Product.class).notInArray("product_id", List.of(0, 1)).count(), is(all - 2));
+
+		var sqls = new java.util.ArrayList<String>();
+		config.getEventListenerHolder().addAfterSqlQueryListener(
+				evt -> sqls.add(evt.getExecutionContext().getExecutableSql()));
+		assertThat(agent.query(Product.class).inArray("product_id", 0, 1).notInArray("product_name", "dummy").count(), is(2L));
+		var sql = sqls.get(sqls.size() - 1);
+		assertThat(sql, sql.contains("ANY"), is(false));
+		assertThat(sql, sql.contains("IN (?, ?)/*_productId.valueList*/"), is(true));
+		assertThat(sql, sql.contains("NOT IN (?)/*_productName.valueList*/"), is(true));
+	}
+
+	/**
+	 * inArray / notInArray が、値の数によらずバインドパラメータ1つの条件を生成すること
+	 */
+	@Test
+	void testInArrayConditionString() {
+		var value = new ArrayBindValue("int4", new Object[] { 0, 1 });
+
+		var inArray = new AbstractExtractionCondition.InArray("product_id", value);
+		assertThat(inArray.toConditionString(), is(" = ANY(/*_productId.valueArray*/)"));
+		assertThat(inArray.getValueArray(), is(value));
+
+		var notInArray = new AbstractExtractionCondition.NotInArray("product_id", value);
+		assertThat(notInArray.toConditionString(), is(" <> ALL(/*_productId.valueArray*/)"));
+		assertThat(notInArray.getValueArray(), is(value));
 	}
 
 	@Test
