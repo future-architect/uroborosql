@@ -1317,19 +1317,13 @@ public class SqlAgentImpl implements SqlAgent, ServiceLoggingSupport, Performanc
 							.getArrayElementTypeName(metadata.getColumn(keyColumn.getCamelName()).getDataType())
 							.isPresent();
 					// 配列バインドが使えない場合、updatedEntitiesのサイズが大きいとin句の上限にあたるため、1000件ずつに分割して検索する
-					var chunkSize = useArrayBind ? Math.max(entitySize, 1) : IN_CLAUSE_MAX_PARAM_SIZE;
+					var chunkSize = useArrayBind ? entitySize : IN_CLAUSE_MAX_PARAM_SIZE;
 
 					for (var start = 0; start < entitySize; start = start + chunkSize) {
 						var end = Math.min(start + chunkSize, entitySize);
 						var subList = keyList.subList(start, end);
 
-						var query = query(entityType);
-						if (useArrayBind) {
-							query.inArray(keyColumn.getCamelName(), subList);
-						} else {
-							query.in(keyColumn.getCamelName(), subList);
-						}
-						query.stream()
+						query(entityType).inArray(keyColumn.getCamelName(), subList).stream()
 								.map(e -> {
 									var updatedEntity = updatedEntityMap.get(keyColumn.getValue(e)).get(0);
 									vColumn.setValue(updatedEntity, vColumn.getValue(e));
