@@ -69,6 +69,9 @@ public class AbstractMatrixTest {
 		dataSource = new HikariDataSource();
 		dataSource.setJdbcUrl(url);
 		dataSource.setMaximumPoolSize(10);
+		// 接続は必要になった時点でのみ作成する。プールにアイドル接続を先行して作らせると、H2では接続のたびにINITのDDL（drop table）が
+		// 実行されるため、テストの実行中にテーブルが再作成されてデータが消える
+		dataSource.setMinimumIdle(0);
 
 		config = UroboroSQL.builder(dataSource).build();
 		config.getSqlAgentProvider().setFetchSize(1000);
