@@ -580,7 +580,7 @@ LICENSE file in the root directory of this source tree.
 		<logback.version>1.4.5</logback.version>
 		<junit.version>5.9.1</junit.version>
 		<hamcrest.version>2.2</hamcrest.version>
-		<testcontainers.version>1.20.5</testcontainers.version>
+		<testcontainers.version>1.21.4</testcontainers.version>
 		<h2.version>1.4.199</h2.version>
 		<postgresql.version>42.7.5</postgresql.version>
 		<oracle.version>23.7.0.25.01</oracle.version>
