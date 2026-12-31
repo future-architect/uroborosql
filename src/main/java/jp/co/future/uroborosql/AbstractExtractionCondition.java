@@ -6,14 +6,20 @@
  */
 package jp.co.future.uroborosql;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import jp.co.future.uroborosql.context.ExecutionContext;
+import jp.co.future.uroborosql.exception.ParameterNotFoundRuntimeException;
+import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.fluent.ExtractionCondition;
 import jp.co.future.uroborosql.mapping.TableMetadata;
+import jp.co.future.uroborosql.utils.BeanAccessor;
 import jp.co.future.uroborosql.utils.CaseFormat;
 import jp.co.future.uroborosql.utils.ObjectUtils;
 
@@ -39,6 +45,9 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	/** where句文字列 */
 	private final List<CharSequence> rawStrings;
 
+	/** 複数列条件のwhere句文字列 */
+	private final List<CharSequence> multiColumnConditions;
+
 	/** オペレータを使用したかどうか */
 	private boolean useOperator = false;
 
@@ -56,6 +65,7 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 		this.tableMetadata = tableMetadata;
 		context.setSchema(tableMetadata.getSchema());
 		this.rawStrings = new ArrayList<>();
+		this.multiColumnConditions = new ArrayList<>();
 		this.useOperator = false;
 	}
 
@@ -112,6 +122,9 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 							.append(System.lineSeparator());
 				}
 			}
+		}
+		for (var condition : this.multiColumnConditions) {
+			where.append("\t").append("AND ").append(condition).append(System.lineSeparator());
 		}
 		if (!this.rawStrings.isEmpty()) {
 			for (var raw : rawStrings) {
@@ -266,6 +279,16 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	/**
 	 * {@inheritDoc}
 	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#in(java.lang.Iterable)
+	 */
+	@Override
+	public <V> T in(final Iterable<V> valueList) {
+		return addMultiColumnInCondition("IN", valueList);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#notIn(java.lang.String, java.lang.Object[])
 	 */
 	@SuppressWarnings("unchecked")
@@ -285,6 +308,75 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	@Override
 	public <V> T notIn(final String col, final Iterable<V> valueList) {
 		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new NotIn<>(col, valueList));
+		this.useOperator = true;
+		return (T) this;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#notIn(java.lang.Iterable)
+	 */
+	@Override
+	public <V> T notIn(final Iterable<V> valueList) {
+		return addMultiColumnInCondition("NOT IN", valueList);
+	}
+
+	/**
+	 * 複数列に対する in / not in 条件を追加する.<br>
+	 * JavaBeanのフィールド宣言順（親クラスのフィールドが先）を列の並び順とし、
+	 * <code>(COL1, COL2) IN /*_multiKey_0*&#47;(())</code> 形式の条件文字列を生成する。
+	 * ダミー値を <code>(())</code> とするのは、SQLパーサに複数列IN句として認識させるため。
+	 *
+	 * @param <V> 値の型
+	 * @param operator オペレータ（IN / NOT IN）
+	 * @param valueList 条件列をフィールドに持つJavaBeanの集合
+	 * @return T
+	 */
+	@SuppressWarnings("unchecked")
+	private <V> T addMultiColumnInCondition(final String operator, final Iterable<V> valueList) {
+		// valueListの走査は1回に限定する（Stream由来など1回しか走査できないIterableも受け付けるため）
+		Class<?> beanType = null;
+		Collection<Field> fields = null;
+		var tuples = new ArrayList<Object[]>();
+		for (var value : valueList) {
+			if (value == null) {
+				throw new UroborosqlRuntimeException("Element of the parameter must not be null.");
+			} else if (beanType == null) {
+				beanType = value.getClass();
+				fields = BeanAccessor.fieldsInDeclarationOrder(beanType);
+				if (fields.isEmpty()) {
+					throw new UroborosqlRuntimeException(
+							"Fields of the parameter bean are not found. type:" + beanType.getName());
+				}
+			} else if (!beanType.equals(value.getClass())) {
+				throw new UroborosqlRuntimeException(
+						"All elements must be the same type. expected:" + beanType.getName()
+								+ ", actual:" + value.getClass().getName());
+			}
+			var tuple = new Object[fields.size()];
+			var i = 0;
+			for (var field : fields) {
+				tuple[i++] = BeanAccessor.value(field, value);
+			}
+			tuples.add(tuple);
+		}
+		if (tuples.isEmpty()) {
+			throw new ParameterNotFoundRuntimeException("Parameter is not set. [" + operator + " condition]");
+		}
+
+		// 列名の解決（テーブルに存在しない列が指定された場合はここでエラーにする）
+		var columnNames = fields.stream()
+				.map(field -> tableMetadata().getColumn(field.getName()).getColumnIdentifier())
+				.collect(Collectors.joining(", ", "(", ")"));
+
+		var paramName = PREFIX + "multiKey_" + this.multiColumnConditions.size();
+		context().param(paramName, tuples);
+		this.multiColumnConditions.add(
+				columnNames + " " + operator + " /*" + paramName + "*/(())");
+		// useOperatorを立てないと、SqlEntityUpdateのset()で登録したパラメータが
+		// getWhereClause()のレガシー動作（平のパラメータを等価条件として扱う）で
+		// WHERE句に混入するため、他のオペレータメソッドと同様に立てる
 		this.useOperator = true;
 		return (T) this;
 	}

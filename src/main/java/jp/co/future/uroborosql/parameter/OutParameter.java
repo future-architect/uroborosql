@@ -90,6 +90,18 @@ public class OutParameter extends Parameter {
 	/**
 	 * {@inheritDoc}
 	 *
+	 * 出力パラメータはIN句の展開を行わないため、値の型によらず常に1を返す。
+	 *
+	 * @see jp.co.future.uroborosql.parameter.Parameter#getParameterCount()
+	 */
+	@Override
+	public int getParameterCount() {
+		return 1;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @see jp.co.future.uroborosql.parameter.Parameter#toString()
 	 */
 	@Override

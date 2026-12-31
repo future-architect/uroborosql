@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.enums.GenerationType;
 import jp.co.future.uroborosql.exception.OptimisticLockException;
 import jp.co.future.uroborosql.mapping.annotations.GeneratedValue;
@@ -51,6 +52,26 @@ public class SqlEntityUpdateTest extends AbstractDbTest {
 					is(1));
 			assertThat(agent.query(Product.class).equal("product_id", 1)
 					.one().orElseThrow().getProductName(), is("商品名_new"));
+		});
+	}
+
+	/**
+	 * 複数列に対するin条件を指定した更新処理のテストケース。
+	 */
+	@Test
+	void testCountByEntityMultiColumnIn() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		agent.required(() -> {
+			assertThat(agent.update(Product.class)
+					.set("productName", "商品名_new")
+					.in(List.of(new ProductKey(0, "商品名0")))
+					.count(), is(1));
+			assertThat(agent.query(Product.class).equal("productId", 0)
+					.one().orElseThrow().getProductName(), is("商品名_new"));
+			assertThat(agent.query(Product.class).equal("productId", 1)
+					.one().orElseThrow().getProductName(), is("商品名1"));
 		});
 	}
 

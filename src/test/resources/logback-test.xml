@@ -27,6 +27,7 @@
 
 	<logger name="jp.co.future.uroborosql.log" level="INFO" additivity="false">
 		<appender-ref ref="STDOUT" />
+		<appender-ref ref="EventTest" />
 	</logger>
 
 	<logger name="jp.co.future.uroborosql.sql" level="INFO" additivity="false">

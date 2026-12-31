@@ -162,6 +162,28 @@ public class ParameterTest {
 		}
 	}
 
+	/**
+	 * バインド時に消費するパラメータインデックス数の取得。<br>
+	 * Iterableは要素数分、それ以外（配列は{@link java.sql.Array}として1インデックスにバインドされる）は1を返すこと。
+	 */
+	@Test
+	void testGetParameterCount() {
+		assertThat(new Parameter("key", "value").getParameterCount(), is(1));
+		assertThat(new Parameter("key", null).getParameterCount(), is(1));
+		assertThat(new Parameter("key", List.of(1, 2, 3)).getParameterCount(), is(3));
+		assertThat(new Parameter("key", List.of()).getParameterCount(), is(0));
+
+		// Collection以外のIterable
+		Iterable<Integer> iterable = () -> List.of(10, 20).iterator();
+		assertThat(new Parameter("key", iterable).getParameterCount(), is(2));
+
+		// 配列はIN句のバインドでは展開されない
+		assertThat(new Parameter("key", new int[] { 1, 2 }).getParameterCount(), is(1));
+
+		// 出力パラメータは値の型によらず常に1
+		assertThat(new OutParameter("key", java.sql.JDBCType.INTEGER).getParameterCount(), is(1));
+	}
+
 	@Test
 	void testSetParameter_subParameter() throws ParseException, SQLException {
 

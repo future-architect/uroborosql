@@ -656,6 +656,41 @@ public class DefaultEntityHandlerTest {
 							.collect();
 				});
 
+				// In (multi-column)
+				list = agent.query(TestEntity.class)
+						.in(List.of(new IdNameKey(1L, "name1"), new IdNameKey(2L, "name2")))
+						.collect();
+				assertThat(list.size(), is(2));
+				assertThat(list.get(0), is(test1));
+				assertThat(list.get(1), is(test2));
+
+				// In (multi-column) 行値の組み合わせが一致しない場合は取得されない
+				list = agent.query(TestEntity.class)
+						.in(List.of(new IdNameKey(1L, "name2")))
+						.collect();
+				assertThat(list.size(), is(0));
+
+				// Not In (multi-column)
+				list = agent.query(TestEntity.class)
+						.notIn(List.of(new IdNameKey(1L, "name1"), new IdNameKey(2L, "name2")))
+						.collect();
+				assertThat(list.size(), is(1));
+				assertThat(list.get(0), is(test3));
+
+				// In (multi-column) 空のリスト
+				assertThrows(ParameterNotFoundRuntimeException.class, () -> {
+					agent.query(TestEntity.class)
+							.in(List.of())
+							.collect();
+				});
+
+				// In (multi-column) テーブルに存在しない列をフィールドに持つBean
+				assertThrows(UroborosqlRuntimeException.class, () -> {
+					agent.query(TestEntity.class)
+							.in(List.of(new NoMatchColumnKey(1L, "name1")))
+							.collect();
+				});
+
 				// Like
 				list = agent.query(TestEntity.class).like("name", "name3")
 						.collect();
@@ -2436,6 +2471,36 @@ public class DefaultEntityHandlerTest {
 				throws SQLException {
 			var s = rs.getString(columnIndex);
 			return s != null ? new Name(s.toUpperCase().replaceAll("^-", "").replaceAll("-$", "")) : null;
+		}
+	}
+
+	/**
+	 * 複数列IN句の条件指定に使用するキーBean（フィールド宣言順：id, name）
+	 */
+	private static class IdNameKey {
+		@SuppressWarnings("unused")
+		final Long id;
+		@SuppressWarnings("unused")
+		final String name;
+
+		IdNameKey(final Long id, final String name) {
+			this.id = id;
+			this.name = name;
+		}
+	}
+
+	/**
+	 * テーブルに存在しない列（noMatchColumn）をフィールドに持つキーBean
+	 */
+	private static class NoMatchColumnKey {
+		@SuppressWarnings("unused")
+		final Long id;
+		@SuppressWarnings("unused")
+		final String noMatchColumn;
+
+		NoMatchColumnKey(final Long id, final String noMatchColumn) {
+			this.id = id;
+			this.noMatchColumn = noMatchColumn;
 		}
 	}
 

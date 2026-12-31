@@ -5,10 +5,12 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.model.Product;
 
 public class SqlEntityDeleteTest extends AbstractDbTest {
@@ -32,6 +34,22 @@ public class SqlEntityDeleteTest extends AbstractDbTest {
 
 		agent.required(() -> {
 			assertThat(agent.delete(Product.class).equal("productId", 1).count(), is(1));
+		});
+	}
+
+	/**
+	 * 複数列に対するin条件を指定した削除処理のテストケース。
+	 */
+	@Test
+	void testCountByClassMultiColumnIn() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		agent.required(() -> {
+			assertThat(agent.delete(Product.class)
+					.in(List.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名1")))
+					.count(), is(2));
+			assertThat(agent.query(Product.class).count(), is(0L));
 		});
 	}
 

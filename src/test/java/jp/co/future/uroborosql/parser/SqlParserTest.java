@@ -18,12 +18,14 @@ import org.junit.jupiter.api.Test;
 
 import jp.co.future.uroborosql.UroboroSQL;
 import jp.co.future.uroborosql.config.SqlConfig;
+import jp.co.future.uroborosql.context.ExecutionContextImpl;
 import jp.co.future.uroborosql.context.ExecutionContextProviderImpl;
 import jp.co.future.uroborosql.context.test.TestEnum1;
 import jp.co.future.uroborosql.dialect.DefaultDialect;
 import jp.co.future.uroborosql.exception.EndCommentNotFoundRuntimeException;
 import jp.co.future.uroborosql.exception.ParameterNotFoundRuntimeException;
 import jp.co.future.uroborosql.exception.TokenNotClosedRuntimeException;
+import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.model.Emp;
 import jp.co.future.uroborosql.node.BindVariableNode;
 import jp.co.future.uroborosql.node.IfNode;
@@ -737,6 +739,276 @@ public class SqlParserTest {
 		assertEquals("MARY", vars[1], "4");
 		assertEquals("ANALYST", vars[2], "5");
 		assertEquals("FREE", vars[3], "6");
+	}
+
+	/**
+	 * 複数列IN句：JavaBeanのリストをバインドすると行値ごとの (?, ?) に展開される
+	 */
+	@Test
+	void testMultiColumnIn() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'), (20, 'MARY')) ORDER BY ename";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?), (?, ?))/*keys*/ ORDER BY ename";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new EmpKey(10, "SCOTT"), new EmpKey(20, "MARY")));
+		var transformer = parser.parse();
+		transformer.transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		var vars = ctx.getBindVariables();
+		assertEquals(4, vars.length, "2");
+		assertEquals(Integer.valueOf(10), vars[0], "3");
+		assertEquals("SCOTT", vars[1], "4");
+		assertEquals(Integer.valueOf(20), vars[2], "5");
+		assertEquals("MARY", vars[3], "6");
+	}
+
+	/**
+	 * 複数列IN句：行値として配列・Iterableも指定できる
+	 */
+	@Test
+	void testMultiColumnInArrayAndIterable() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'), (20, 'MARY'))";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?), (?, ?))/*keys*/";
+
+		// 行値が配列の場合
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new Object[] { 10, "SCOTT" }, new Object[] { 20, "MARY" }));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		assertEquals(4, ctx.getBindVariables().length, "2");
+
+		// 行値がIterableの場合
+		parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		ctx = sqlConfig.context();
+		ctx.param("keys", List.of(List.of(10, "SCOTT"), List.of(20, "MARY")));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "3");
+		assertEquals(4, ctx.getBindVariables().length, "4");
+	}
+
+	/**
+	 * 複数列IN句：値が1行のみでも行値形式 ((?, ?)) に展開される
+	 */
+	@Test
+	void testMultiColumnInSingleRow() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'))";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?))/*keys*/";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new EmpKey(10, "SCOTT")));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		assertEquals(2, ctx.getBindVariables().length, "2");
+	}
+
+	/**
+	 * 複数列IN句：ダミー値の文字列リテラルに閉じカッコが含まれてもダミー値全体が読み飛ばされる
+	 */
+	@Test
+	void testMultiColumnInLiteralWithParen() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'a)b'), (20, 'c')) ORDER BY ename";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?), (?, ?))/*keys*/ ORDER BY ename";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new EmpKey(10, "SCOTT"), new EmpKey(20, "MARY")));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+	}
+
+	/**
+	 * 単一列IN句：ダミー値の文字列リテラルに閉じカッコが含まれてもダミー値全体が読み飛ばされる
+	 */
+	@Test
+	void testInLiteralWithParen() throws Exception {
+		var sql = "SELECT * FROM emp WHERE ename IN /*enames*/('a)b', 'c') ORDER BY ename";
+		var sql2 = "SELECT * FROM emp WHERE ename IN (?, ?)/*enames*/ ORDER BY ename";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("enames", List.of("SCOTT", "MARY"));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+	}
+
+	/**
+	 * 複数列IN句：行ごとの列数が一致しない場合はエラー
+	 */
+	@Test
+	void testMultiColumnInColumnCountMismatch() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'), (20, 'MARY'))";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(List.of(10, "SCOTT"), List.of(20)));
+		var transformer = parser.parse();
+		try {
+			transformer.transform(ctx);
+			fail();
+		} catch (UroborosqlRuntimeException ex) {
+			// OK
+		}
+	}
+
+	/**
+	 * 複数列IN句：空のリストをバインドした場合はエラー
+	 */
+	@Test
+	void testMultiColumnInEmptyList() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'))";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of());
+		var transformer = parser.parse();
+		try {
+			transformer.transform(ctx);
+			fail();
+		} catch (ParameterNotFoundRuntimeException ex) {
+			// OK
+		}
+	}
+
+	/**
+	 * 複数列IN句：行値にJDK標準型（String等）を指定した場合はエラー
+	 */
+	@Test
+	void testMultiColumnInUnsupportedElement() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'))";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of("SCOTT", "MARY"));
+		var transformer = parser.parse();
+		try {
+			transformer.transform(ctx);
+			fail();
+		} catch (UroborosqlRuntimeException ex) {
+			// OK
+		}
+	}
+
+	/**
+	 * 複数列IN句：サブパラメータ参照（ドットを含むバインド変数名）でも展開・バインドされる
+	 */
+	@Test
+	void testMultiColumnInSubParameter() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*holder.keys*/((10, 'SCOTT'), (20, 'MARY'))";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?), (?, ?))/*holder.keys*/";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("holder", new EmpKeyHolder(List.of(new EmpKey(10, "SCOTT"), new EmpKey(20, "MARY"))));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		var vars = ctx.getBindVariables();
+		assertEquals(4, vars.length, "2");
+		assertEquals(Integer.valueOf(10), vars[0], "3");
+		assertEquals("SCOTT", vars[1], "4");
+		// バインド名に対応するパラメータが登録されていること（bindParams時に参照される）
+		var bindParams = ((ExecutionContextImpl) ctx).getBindParameters();
+		assertEquals(1, bindParams.length, "5");
+		assertEquals(List.of(10, "SCOTT", 20, "MARY"), bindParams[0].getValue(), "6");
+	}
+
+	/**
+	 * 複数列IN句：同じパラメータを参照する複数列IN句がSQL中に2回出現しても、どちらも元の値から展開される
+	 */
+	@Test
+	void testMultiColumnInSameParameterTwice() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT')) OR (deptno, ename) NOT IN /*keys*/((10, 'SCOTT'))";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?), (?, ?))/*keys*/ OR (deptno, ename) NOT IN ((?, ?), (?, ?))/*keys*/";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new EmpKey(10, "SCOTT"), new EmpKey(20, "MARY")));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		assertEquals(8, ctx.getBindVariables().length, "2");
+		assertEquals(2, ((ExecutionContextImpl) ctx).getBindParameters().length, "3");
+	}
+
+	/**
+	 * 複数列IN句：非staticな内部クラスのキーBeanでも、合成フィールド（this$0）は列として扱われない
+	 */
+	@Test
+	void testMultiColumnInInnerClassBean() throws Exception {
+		var sql = "SELECT * FROM emp WHERE (deptno, ename) IN /*keys*/((10, 'SCOTT'))";
+		var sql2 = "SELECT * FROM emp WHERE (deptno, ename) IN ((?, ?))/*keys*/";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("keys", List.of(new InnerEmpKey(10, "SCOTT")));
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		assertEquals(2, ctx.getBindVariables().length, "2");
+	}
+
+	/**
+	 * 文字列リテラルのダミー値にエスケープされた引用符（''）やコメント開始文字が含まれても、ダミー値全体が読み飛ばされる
+	 */
+	@Test
+	void testParseBindVariableLiteralWithEscapedQuote() throws Exception {
+		var sql = "SELECT * FROM emp WHERE ename = /*ename*/'it''s /* a -- b' AND deptno = /*deptno*/10";
+		var sql2 = "SELECT * FROM emp WHERE ename = ?/*ename*/ AND deptno = ?/*deptno*/";
+		SqlParser parser = new SqlParserImpl(sql, sqlConfig.getExpressionParser(),
+				sqlConfig.getDialect().isRemoveTerminator(), true);
+		var ctx = sqlConfig.context();
+		ctx.param("ename", "SCOTT");
+		ctx.param("deptno", 10);
+		parser.parse().transform(ctx);
+		assertEquals(sql2, ctx.getExecutableSql(), "1");
+		assertEquals(2, ctx.getBindVariables().length, "2");
+	}
+
+	/**
+	 * 複数列IN句のテストで使用するキーBean（フィールド宣言順：deptno, ename）
+	 */
+	private static class EmpKey {
+		@SuppressWarnings("unused")
+		final Integer deptno;
+		@SuppressWarnings("unused")
+		final String ename;
+
+		EmpKey(final Integer deptno, final String ename) {
+			this.deptno = deptno;
+			this.ename = ename;
+		}
+	}
+
+	/**
+	 * 複数列IN句のテストで使用する、非staticな内部クラスのキーBean（合成フィールド this$0 を持つ）
+	 */
+	private class InnerEmpKey {
+		@SuppressWarnings("unused")
+		final Integer deptno;
+		@SuppressWarnings("unused")
+		final String ename;
+
+		InnerEmpKey(final Integer deptno, final String ename) {
+			this.deptno = deptno;
+			this.ename = ename;
+		}
+	}
+
+	/**
+	 * サブパラメータ参照のテストで使用する、キーBeanのリストを保持するBean
+	 */
+	public static class EmpKeyHolder {
+		private final List<EmpKey> keys;
+
+		EmpKeyHolder(final List<EmpKey> keys) {
+			this.keys = keys;
+		}
+
+		public List<EmpKey> getKeys() {
+			return keys;
+		}
 	}
 
 	@Test

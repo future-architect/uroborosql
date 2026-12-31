@@ -50,12 +50,14 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.bean.ProductSearchBean;
 import jp.co.future.uroborosql.converter.MapResultSetConverter;
 import jp.co.future.uroborosql.enums.InsertsType;
 import jp.co.future.uroborosql.event.subscriber.WrapContextEventSubscriber;
 import jp.co.future.uroborosql.exception.DataNonUniqueException;
 import jp.co.future.uroborosql.exception.DataNotFoundException;
+import jp.co.future.uroborosql.exception.ParameterNotFoundRuntimeException;
 import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.mapping.annotations.Domain;
 import jp.co.future.uroborosql.model.Product;
@@ -160,6 +162,91 @@ public class SqlQueryTest extends AbstractDbTest {
 		assertThat(rs.getString("JAN_CODE"), is("1234567890123"));
 		assertThat(rs.getString("PRODUCT_DESCRIPTION"), is("0番目の商品"));
 		assertThat("結果が複数件です。", rs.next(), is(false));
+	}
+
+	/**
+	 * 複数列に対するIN句へJavaBeanのリストをバインドするテストケース。<br>
+	 * (PRODUCT_ID, PRODUCT_NAME) の行値の組み合わせに一致する行のみ取得できること。
+	 */
+	@Test
+	void testQueryMultiColumnInWithBeanList() throws Exception {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 両列とも一致する2行が取得できる
+		var products = agent.query("example/select_product_multi_key")
+				.param("productKeys", List.of(
+						new ProductKey(0, "商品名0"),
+						new ProductKey(1, "商品名1")))
+				.collect();
+		assertThat(products.size(), is(2));
+		assertThat(products.get(0).get("PRODUCT_NAME"), is("商品名0"));
+		assertThat(products.get(1).get("PRODUCT_NAME"), is("商品名1"));
+
+		// 列単位ではなく行値の組み合わせで判定されること（PRODUCT_ID:1 と 商品名0 の組み合わせは存在しない）
+		products = agent.query("example/select_product_multi_key")
+				.param("productKeys", List.of(
+						new ProductKey(0, "商品名0"),
+						new ProductKey(1, "商品名0")))
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).get("PRODUCT_NAME"), is("商品名0"));
+	}
+
+	/**
+	 * 複数列に対するIN句へ配列・リストの行値をバインドするテストケース。
+	 */
+	@Test
+	void testQueryMultiColumnInWithArrayAndList() throws Exception {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 行値が配列の場合
+		var products = agent.query("example/select_product_multi_key")
+				.param("productKeys", List.of(
+						new Object[] { 0, "商品名0" },
+						new Object[] { 1, "商品名1" }))
+				.collect();
+		assertThat(products.size(), is(2));
+
+		// 行値がリストの場合
+		products = agent.query("example/select_product_multi_key")
+				.param("productKeys", List.of(
+						List.of(0, "商品名0"),
+						List.of(1, "商品名1")))
+				.collect();
+		assertThat(products.size(), is(2));
+	}
+
+	/**
+	 * 複数列に対するIN句のバインドが失敗するテストケース。
+	 */
+	@Test
+	void testQueryMultiColumnInAbnormal() throws Exception {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 空のリスト
+		try {
+			agent.query("example/select_product_multi_key")
+					.param("productKeys", List.of())
+					.collect();
+			fail();
+		} catch (ParameterNotFoundRuntimeException ex) {
+			// OK
+		}
+
+		// 行ごとの列数が一致しない
+		try {
+			agent.query("example/select_product_multi_key")
+					.param("productKeys", List.of(
+							List.of(0, "商品名0"),
+							List.of(1)))
+					.collect();
+			fail();
+		} catch (UroborosqlRuntimeException ex) {
+			// OK
+		}
 	}
 
 	/**
