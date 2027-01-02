@@ -12,9 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.StreamSupport;
 
 import jp.co.future.uroborosql.context.ExecutionContext;
+import jp.co.future.uroborosql.dialect.Dialect;
 import jp.co.future.uroborosql.fluent.ExtractionCondition;
 import jp.co.future.uroborosql.mapping.TableMetadata;
 import jp.co.future.uroborosql.parameter.ArrayBindValue;
@@ -309,16 +309,11 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	 *
 	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#inArray(java.lang.String, java.lang.Iterable)
 	 */
-	@SuppressWarnings("unchecked")
 	@Override
 	public <V> T inArray(final String col, final Iterable<V> valueList) {
-		var valueArray = toArrayBindValue(col, valueList);
-		if (valueArray.isEmpty()) {
-			return in(col, valueList);
-		}
-		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new InArray(col, valueArray.orElseThrow()));
-		this.useOperator = true;
-		return (T) this;
+		return toArrayBindValue(col, valueList)
+				.map(valueArray -> addOperator(col, new InArray(col, valueArray)))
+				.orElseGet(() -> in(col, valueList));
 	}
 
 	/**
@@ -337,14 +332,24 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	 *
 	 * @see jp.co.future.uroborosql.fluent.ExtractionCondition#notInArray(java.lang.String, java.lang.Iterable)
 	 */
-	@SuppressWarnings("unchecked")
 	@Override
 	public <V> T notInArray(final String col, final Iterable<V> valueList) {
-		var valueArray = toArrayBindValue(col, valueList);
-		if (valueArray.isEmpty()) {
-			return notIn(col, valueList);
-		}
-		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), new NotInArray(col, valueArray.orElseThrow()));
+		return toArrayBindValue(col, valueList)
+				.map(valueArray -> addOperator(col, new NotInArray(col, valueArray)))
+				.orElseGet(() -> notIn(col, valueList));
+	}
+
+	/**
+	 * 抽出条件にオペレータを追加する.<br>
+	 * このメソッドは副作用を持つ. ExecutionContextにオペレータをパラメータとして登録し、オペレータを使用していることをこのインスタンスに記録する.
+	 *
+	 * @param col bind column name
+	 * @param operator 追加するオペレータ
+	 * @return T
+	 */
+	@SuppressWarnings("unchecked")
+	private T addOperator(final String col, final Operator operator) {
+		context().param(PREFIX + CaseFormat.CAMEL_CASE.convert(col), operator);
 		this.useOperator = true;
 		return (T) this;
 	}
@@ -357,18 +362,30 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	 * @return 配列バインド用の値. 配列バインドをサポートしていないDB、またはカラムの型の場合は空のOptional
 	 */
 	private Optional<ArrayBindValue> toArrayBindValue(final String col, final Iterable<?> valueList) {
-		var dialect = agent().getSqlConfig().getDialect();
+		return getArrayElementTypeName(agent().getSqlConfig().getDialect(), tableMetadata(), col)
+				.map(typeName -> new ArrayBindValue(typeName, valueList));
+	}
+
+	/**
+	 * 対象カラムを配列バインドで検索する場合の、配列要素の型名を取得する.
+	 *
+	 * @param dialect Dialect
+	 * @param metadata 対象テーブルのメタ情報
+	 * @param col bind column name
+	 * @return 配列要素の型名. 配列バインドをサポートしていないDB、またはカラムの型の場合は空のOptional
+	 */
+	static Optional<String> getArrayElementTypeName(final Dialect dialect, final TableMetadata metadata,
+			final String col) {
+		// 配列バインドの可否はここ以外で判定しない。判定が分かれると、in句にフォールバックするのに値が分割されないといった食い違いが起きるため
 		if (!dialect.supportsArrayBind()) {
 			return Optional.empty();
 		}
 		var camelColName = CaseFormat.CAMEL_CASE.convert(col);
 		// 配列の要素型は値のJava型ではなくカラムの型から決める。値の型から決めると、カラムの型と一致しない場合に比較演算子が解決できずSQLエラーになるDBがあるため
-		return tableMetadata().getColumns().stream()
+		return metadata.getColumns().stream()
 				.filter(column -> column.getCamelColumnName().equals(camelColName))
 				.findFirst()
-				.flatMap(column -> dialect.getArrayElementTypeName(column.getDataType()))
-				.map(typeName -> new ArrayBindValue(typeName,
-						StreamSupport.stream(valueList.spliterator(), false).toArray()));
+				.flatMap(column -> dialect.getArrayElementTypeName(column.getDataType()));
 	}
 
 	/**

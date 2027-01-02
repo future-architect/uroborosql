@@ -1311,16 +1311,16 @@ public class SqlAgentImpl implements SqlAgent, ServiceLoggingSupport, Performanc
 							.collect(Collectors.groupingBy(e -> keyColumn.getValue(e)));
 
 					var keyList = new ArrayList<>(updatedEntityMap.keySet());
-					var entitySize = updatedEntities.size();
-					// キーカラムの型が配列バインドできない型（uuidなど）の場合があるため、Dialectの対応可否に加えてカラムの型でも判定する
-					var useArrayBind = getDialect().supportsArrayBind() && getDialect()
-							.getArrayElementTypeName(metadata.getColumn(keyColumn.getCamelName()).getDataType())
+					// 分割の基準はupdatedEntitiesの件数ではなくキーの件数とする。同じキーのエンティティが複数あるとキーの件数の方が少なくなり、範囲外を参照するため
+					var keySize = keyList.size();
+					var useArrayBind = AbstractExtractionCondition
+							.getArrayElementTypeName(getDialect(), metadata, keyColumn.getCamelName())
 							.isPresent();
-					// 配列バインドが使えない場合、updatedEntitiesのサイズが大きいとin句の上限にあたるため、1000件ずつに分割して検索する
-					var chunkSize = useArrayBind ? entitySize : IN_CLAUSE_MAX_PARAM_SIZE;
+					// 配列バインドが使えない場合、キーの件数が多いとin句の上限にあたるため、1000件ずつに分割して検索する
+					var chunkSize = useArrayBind ? keySize : IN_CLAUSE_MAX_PARAM_SIZE;
 
-					for (var start = 0; start < entitySize; start = start + chunkSize) {
-						var end = Math.min(start + chunkSize, entitySize);
+					for (var start = 0; start < keySize; start = start + chunkSize) {
+						var end = Math.min(start + chunkSize, keySize);
 						var subList = keyList.subList(start, end);
 
 						query(entityType).inArray(keyColumn.getCamelName(), subList).stream()

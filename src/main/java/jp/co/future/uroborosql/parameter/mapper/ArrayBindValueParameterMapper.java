@@ -7,7 +7,6 @@
 package jp.co.future.uroborosql.parameter.mapper;
 
 import java.sql.Connection;
-import java.util.Arrays;
 
 import jp.co.future.uroborosql.parameter.ArrayBindValue;
 
@@ -31,7 +30,7 @@ public class ArrayBindValueParameterMapper implements BindParameterMapper<ArrayB
 	@Override
 	public Object toJdbc(final ArrayBindValue original, final Connection connection,
 			final BindParameterMapperManager parameterMapperManager) {
-		var elements = Arrays.stream(original.getValues())
+		var elements = original.getValues().stream()
 				.map(value -> parameterMapperManager.toJdbc(value, connection))
 				.toArray();
 		return JdbcParameterFactory.createArrayOf(connection, original.getTypeName(), elements);

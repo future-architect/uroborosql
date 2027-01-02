@@ -7,8 +7,12 @@ import java.sql.Array;
 import java.sql.Connection;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -36,10 +40,24 @@ public class ArrayBindValueParameterMapperTest {
 			return method.invoke(proxy, args);
 		});
 
-		var value = new ArrayBindValue("int4", new Object[] { 1, 2, 3 });
+		var value = new ArrayBindValue("int4", List.of(1, 2, 3));
 		assertThat(parameterMapperManager.toJdbc(value, conn), is(jdbcArray));
 		assertThat(parameterMapperManager.canAcceptByStandard(value), is(true));
 		assertThat(value.toString(), is("int4[1, 2, 3]"));
+	}
+
+	/**
+	 * 生成後に、生成元の集合や取得した配列要素を変更しても値が変わらないこと
+	 */
+	@Test
+	void testImmutable() {
+		var source = new ArrayList<Object>(List.of(1, 2));
+		var value = new ArrayBindValue("int4", source);
+
+		source.add(3);
+		assertThat(value.getValues(), is(List.of(1, 2)));
+		Assertions.assertThrows(UnsupportedOperationException.class, () -> value.getValues().add(3));
+		Assertions.assertThrows(UnsupportedOperationException.class, () -> value.getValues().set(0, 9));
 	}
 
 	/**
@@ -60,8 +78,8 @@ public class ArrayBindValueParameterMapperTest {
 			return method.invoke(proxy, args);
 		});
 
-		var value = new ArrayBindValue("date", new Object[] { LocalDate.of(2026, 1, 1),
-				Optional.of(LocalDate.of(2026, 12, 31)), null });
+		var value = new ArrayBindValue("date", Arrays.asList(LocalDate.of(2026, 1, 1),
+				Optional.of(LocalDate.of(2026, 12, 31)), null));
 		assertThat(parameterMapperManager.toJdbc(value, conn), is(jdbcArray));
 	}
 

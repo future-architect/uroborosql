@@ -6,10 +6,14 @@
  */
 package jp.co.future.uroborosql.parameter;
 
-import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 /**
- * 複数の値を1つのバインドパラメータに配列（{@link java.sql.Array}）としてバインドするための値クラス.
+ * 複数の値を1つのバインドパラメータに配列（{@link java.sql.Array}）としてバインドするための値クラス.<br>
+ * 生成後に配列要素を変更することはできない.
  *
  * @author H.Sugimoto
  */
@@ -17,18 +21,20 @@ public class ArrayBindValue {
 	/** 配列要素の型名 */
 	private final String typeName;
 
-	/** 配列要素 */
-	private final Object[] values;
+	/** 配列要素（変更不可） */
+	private final List<Object> values;
 
 	/**
 	 * コンストラクタ
 	 *
 	 * @param typeName 配列要素の型名. {@link java.sql.Connection#createArrayOf(String, Object[])} に渡す型名
-	 * @param values 配列要素
+	 * @param values 配列要素. 生成時にコピーするため、生成後に引数の集合を変更してもこのインスタンスには影響しない
 	 */
-	public ArrayBindValue(final String typeName, final Object[] values) {
+	public ArrayBindValue(final String typeName, final Iterable<?> values) {
 		this.typeName = typeName;
-		this.values = values;
+		// List.copyOf は使わない。null要素を許容しないため
+		this.values = Collections.unmodifiableList(
+				StreamSupport.stream(values.spliterator(), false).collect(Collectors.toList()));
 	}
 
 	/**
@@ -43,9 +49,9 @@ public class ArrayBindValue {
 	/**
 	 * 配列要素を取得する
 	 *
-	 * @return 配列要素
+	 * @return 配列要素（変更不可）
 	 */
-	public Object[] getValues() {
+	public List<Object> getValues() {
 		return values;
 	}
 
@@ -56,6 +62,6 @@ public class ArrayBindValue {
 	 */
 	@Override
 	public String toString() {
-		return typeName + Arrays.toString(values);
+		return typeName + values;
 	}
 }

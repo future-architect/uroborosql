@@ -511,7 +511,7 @@ public class SqlEntityQueryTest extends AbstractDbTest {
 	 */
 	@Test
 	void testInArrayConditionString() {
-		var value = new ArrayBindValue("int4", new Object[] { 0, 1 });
+		var value = new ArrayBindValue("int4", List.of(0, 1));
 
 		var inArray = new AbstractExtractionCondition.InArray("product_id", value);
 		assertThat(inArray.toConditionString(), is(" = ANY(/*_productId.valueArray*/)"));
