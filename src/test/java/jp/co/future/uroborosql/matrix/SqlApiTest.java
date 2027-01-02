@@ -368,6 +368,108 @@ class SqlApiTest extends AbstractMatrixTest {
 	}
 
 	/**
+	 * inArray() / notInArray() のテストケース。
+	 * 配列バインドをサポートするDBでは、バインドパラメータ数の上限を超える数の値を指定しても検索できること、
+	 * サポートしないDBでは in句にフォールバックして同じ結果になることを確認
+	 */
+	@Test
+	void testInArray() throws Exception {
+		truncateTable("PRODUCT");
+		var supportsArrayBind = config.getDialect().supportsArrayBind();
+
+		for (var i = 1; i <= 5; i++) {
+			var product = new Product();
+			product.setProductName("商品" + i);
+			product.setProductKanaName("ショウヒン" + i);
+			product.setJanCode(String.format("123456789%04d", i));
+			product.setProductDescription("商品" + i + "説明");
+			product.setVersionNo(i);
+			agent.insert(product);
+		}
+		var ids = agent.query(Product.class).asc("product_id").stream()
+				.map(Product::getProductId)
+				.collect(Collectors.toList());
+		assertThat(ids.size(), is(5));
+
+		// 数値カラム（可変長引数 / Iterable）
+		assertThat(agent.query(Product.class).inArray("product_id", ids.get(0), ids.get(1)).count(), is(2L));
+		assertThat(agent.query(Product.class).inArray("product_id", ids.subList(0, 3)).count(), is(3L));
+		assertThat(agent.query(Product.class).notInArray("product_id", ids.get(0), ids.get(1)).count(), is(3L));
+		assertThat(agent.query(Product.class).notInArray("product_id", ids.subList(0, 3)).count(), is(2L));
+
+		if (supportsArrayBind) {
+			// バインドパラメータ数の上限を超える数の値
+			var manyIds = IntStream.rangeClosed(ids.get(0), ids.get(0) + 40000).boxed()
+					.collect(Collectors.toList());
+			assertThat(agent.query(Product.class).inArray("product_id", manyIds).count(), is(5L));
+			assertThat(agent.query(Product.class).notInArray("product_id", manyIds).count(), is(0L));
+
+			// 値が0件の場合、inArrayは常に偽、notInArrayは常に真
+			assertThat(agent.query(Product.class).inArray("product_id", List.of()).count(), is(0L));
+			assertThat(agent.query(Product.class).notInArray("product_id", List.of()).count(), is(5L));
+
+			// 値の数によらずバインドパラメータが1つであること
+			var sqls = new java.util.ArrayList<String>();
+			config.getEventListenerHolder().addAfterSqlQueryListener(
+					evt -> sqls.add(evt.getExecutionContext().getExecutableSql()));
+			assertThat(agent.query(Product.class).inArray("product_id", ids).notInArray("product_name", "商品1").count(), is(4L));
+			var sql = sqls.get(sqls.size() - 1);
+			assertThat(sql, sql.contains("= ANY(?/*_productId.valueArray*/)"), is(true));
+			assertThat(sql, sql.contains("<> ALL(?/*_productName.valueArray*/)"), is(true));
+		}
+
+		// 文字列カラム（VARCHAR / CHAR）、NUMERICカラム
+		assertThat(agent.query(Product.class).inArray("product_name", "商品1", "商品3", "商品9").count(), is(2L));
+		assertThat(agent.query(Product.class).inArray("jan_code", "1234567890001", "1234567890002").count(), is(2L));
+		assertThat(agent.query(Product.class).inArray("version_no", 1, 2, 3).count(), is(3L));
+
+		// 他の条件との組み合わせ
+		assertThat(agent.query(Product.class)
+				.inArray("product_id", ids)
+				.notInArray("product_name", "商品1")
+				.greaterThan("version_no", 3)
+				.count(), is(2L));
+
+		// update / delete
+		assertThat(agent.update(Product.class)
+				.set("product_description", "更新")
+				.inArray("product_id", ids.subList(0, 2))
+				.count(), is(2));
+		assertThat(agent.query(Product.class).equal("product_description", "更新").count(), is(2L));
+		assertThat(agent.delete(Product.class).inArray("product_id", ids.subList(0, 2)).count(), is(2));
+		assertThat(agent.query(Product.class).count(), is(3L));
+	}
+
+	/**
+	 * updatesAndReturn()で、更新後のバージョンカラムの値がEntityに反映されることを確認
+	 * （配列バインドをサポートするDBでは、更新した行の再取得に配列バインドを使用する）
+	 */
+	@Test
+	void testBatchUpdateAndReturnWithVersion() throws Exception {
+		truncateTable("PRODUCT");
+
+		for (var i = 1; i <= 3; i++) {
+			var product = new Product();
+			product.setProductName("商品" + i);
+			product.setProductKanaName("ショウヒン" + i);
+			product.setJanCode(String.format("123456789%04d", i));
+			product.setProductDescription("商品" + i + "説明");
+			product.setVersionNo(1);
+			agent.insert(product);
+		}
+		var products = agent.query(Product.class).asc("product_id").collect();
+		products.forEach(product -> product.setProductDescription("更新"));
+
+		var updatedProducts = agent.updatesAndReturn(products.stream()).collect(Collectors.toList());
+
+		assertThat(updatedProducts.size(), is(3));
+		for (var product : updatedProducts) {
+			assertThat(product.getProductDescription(), is("更新"));
+			assertThat(product.getVersionNo(), is(2));
+		}
+	}
+
+	/**
 	 * savepointScopeの正常終了のテストケース。
 	 * savepointScope内の処理が成功した場合、セーブポイントは解放され両方のレコードが残る。
 	 */

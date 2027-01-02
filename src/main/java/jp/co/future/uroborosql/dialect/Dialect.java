@@ -8,6 +8,7 @@ package jp.co.future.uroborosql.dialect;
 
 import java.sql.SQLType;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import jp.co.future.uroborosql.connection.ConnectionSupplier;
@@ -184,6 +185,26 @@ public interface Dialect {
 	 */
 	default boolean supportsReleaseSavepoint() {
 		return true;
+	}
+
+	/**
+	 * 1つのバインドパラメータに配列をバインドして <code>col = ANY(?)</code> の形式で検索することをサポートしているか.
+	 *
+	 * @return 配列バインドをサポートしている場合<code>true</code>
+	 */
+	default boolean supportsArrayBind() {
+		return false;
+	}
+
+	/**
+	 * カラムのSQL型に対応する、配列バインド時の要素の型名を取得する.<br>
+	 * ここで返す型名は {@link java.sql.Connection#createArrayOf(String, Object[])} に渡される.
+	 *
+	 * @param sqlType カラムのSQL型（{@link java.sql.Types}）
+	 * @return 配列要素の型名. 配列バインドができないSQL型の場合は空のOptional
+	 */
+	default Optional<String> getArrayElementTypeName(final int sqlType) {
+		return Optional.empty();
 	}
 
 	String getSequenceNextValSql(String sequenceName);

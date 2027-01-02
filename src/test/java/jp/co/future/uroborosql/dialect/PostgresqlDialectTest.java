@@ -92,6 +92,10 @@ public class PostgresqlDialectTest {
 	@Test
 	void testSupports() {
 		assertThat(dialect.supportsBulkInsert(), is(true));
+		assertThat(dialect.supportsArrayBind(), is(true));
+		assertThat(dialect.getArrayElementTypeName(java.sql.Types.INTEGER).orElseThrow(), is("int4"));
+		assertThat(dialect.getArrayElementTypeName(java.sql.Types.VARCHAR).orElseThrow(), is("varchar"));
+		assertThat(dialect.getArrayElementTypeName(java.sql.Types.OTHER).isPresent(), is(false));
 		assertThat(dialect.supportsLimitClause(), is(true));
 		assertThat(dialect.supportsNullValuesOrdering(), is(true));
 		assertThat(dialect.isRemoveTerminator(), is(true));

@@ -41,6 +41,7 @@ public final class BindParameterMapperManager {
 			new LongWrapperArrayParameterMapper(),
 			new DoubleArrayParameterMapper(),
 			new DoubleWrapperArrayParameterMapper(),
+			new ArrayBindValueParameterMapper(),
 	};
 
 	/** Serviceに登録されたMapper */

@@ -8,7 +8,10 @@ package jp.co.future.uroborosql.dialect;
 
 import java.sql.JDBCType;
 import java.sql.SQLType;
+import java.sql.Types;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,9 +30,54 @@ public class PostgresqlDialect extends AbstractDialect {
 	private static final Set<String> pessimisticLockingErrorCodes = Set.of("55P03");
 
 	/**
+	 * カラムのSQL型と配列バインド時の要素の型名の対応.
+	 * uuidやjsonなど {@link Types#OTHER} になる型は、SQL型から要素の型名を特定できないため対象外とする.
+	 */
+	private static final Map<Integer, String> arrayElementTypeNames = Map.ofEntries(
+			Map.entry(Types.CHAR, "bpchar"),
+			Map.entry(Types.VARCHAR, "varchar"),
+			Map.entry(Types.LONGVARCHAR, "text"),
+			Map.entry(Types.SMALLINT, "int2"),
+			Map.entry(Types.TINYINT, "int2"),
+			Map.entry(Types.INTEGER, "int4"),
+			Map.entry(Types.BIGINT, "int8"),
+			Map.entry(Types.NUMERIC, "numeric"),
+			Map.entry(Types.DECIMAL, "numeric"),
+			Map.entry(Types.REAL, "float4"),
+			Map.entry(Types.FLOAT, "float8"),
+			Map.entry(Types.DOUBLE, "float8"),
+			Map.entry(Types.BOOLEAN, "bool"),
+			Map.entry(Types.BIT, "bool"),
+			Map.entry(Types.DATE, "date"),
+			Map.entry(Types.TIME, "time"),
+			Map.entry(Types.TIME_WITH_TIMEZONE, "timetz"),
+			Map.entry(Types.TIMESTAMP, "timestamp"),
+			Map.entry(Types.TIMESTAMP_WITH_TIMEZONE, "timestamptz"));
+
+	/**
 	 * コンストラクタ
 	 */
 	public PostgresqlDialect() {
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.dialect.Dialect#supportsArrayBind()
+	 */
+	@Override
+	public boolean supportsArrayBind() {
+		return true;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see jp.co.future.uroborosql.dialect.Dialect#getArrayElementTypeName(int)
+	 */
+	@Override
+	public Optional<String> getArrayElementTypeName(final int sqlType) {
+		return Optional.ofNullable(arrayElementTypeNames.get(sqlType));
 	}
 
 	/**

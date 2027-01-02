@@ -78,6 +78,8 @@ public class DefaultDialectTest {
 
 	@Test
 	void testSupport() {
+		assertThat(dialect.supportsArrayBind(), is(false));
+		assertThat(dialect.getArrayElementTypeName(java.sql.Types.INTEGER).isPresent(), is(false));
 		assertThat(dialect.supportsBulkInsert(), is(false));
 		assertThat(dialect.supportsLimitClause(), is(false));
 		assertThat(dialect.supportsNullValuesOrdering(), is(false));

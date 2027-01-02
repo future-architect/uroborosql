@@ -137,6 +137,62 @@ public interface ExtractionCondition<T> {
 	<V> T notIn(String col, Iterable<V> valueList);
 
 	/**
+	 * Where句に 配列バインドによる in 条件（<code>col = ANY(?)</code>）を追加する.<br>
+	 * 値の数によらずバインドパラメータは1つになるため、バインドパラメータ数の上限を超える数の値を指定できる.<br>
+	 * 配列バインドをサポートしていないDB、またはカラムの型の場合は、通常の in 句にフォールバックする.<br>
+	 * 配列バインドの場合、値が0件であれば条件は常に偽となる.
+	 *
+	 * @param <V> 値の型
+	 * @param col bind column name
+	 * @param values 値の配列
+	 * @return T
+	 */
+	<V> T inArray(String col, @SuppressWarnings("unchecked") V... values);
+
+	/**
+	 * Where句に 配列バインドによる in 条件（<code>col = ANY(?)</code>）を追加する.<br>
+	 * 値の数によらずバインドパラメータは1つになるため、バインドパラメータ数の上限を超える数の値を指定できる.<br>
+	 * 配列バインドをサポートしていないDB、またはカラムの型の場合は、通常の in 句にフォールバックする.<br>
+	 * 配列バインドの場合、値が0件であれば条件は常に偽となる.
+	 *
+	 * @param <V> 値の型
+	 * @param col bind column name
+	 * @param valueList 値の集合
+	 * @return T
+	 */
+	<V> T inArray(String col, Iterable<V> valueList);
+
+	/**
+	 * Where句に 配列バインドによる not in 条件（<code>col &lt;&gt; ALL(?)</code>）を追加する.<br>
+	 * 値の数によらずバインドパラメータは1つになるため、バインドパラメータ数の上限を超える数の値を指定できる.<br>
+	 * 配列バインドをサポートしていないDB、またはカラムの型の場合は、通常の not in 句にフォールバックする.<br>
+	 * 配列バインドの場合、値が0件であれば条件は常に真となる.<br>
+	 * PostgreSQLで <code>plan_cache_mode</code> を <code>force_generic_plan</code> にしている場合、
+	 * 配列の中身を使わない実行計画になり行ごとに配列を走査するため、値の数に比例して検索が遅くなる（既定の <code>auto</code> では通常発生しない）.
+	 *
+	 * @param <V> 値の型
+	 * @param col bind column name
+	 * @param values 値の配列
+	 * @return T
+	 */
+	<V> T notInArray(String col, @SuppressWarnings("unchecked") V... values);
+
+	/**
+	 * Where句に 配列バインドによる not in 条件（<code>col &lt;&gt; ALL(?)</code>）を追加する.<br>
+	 * 値の数によらずバインドパラメータは1つになるため、バインドパラメータ数の上限を超える数の値を指定できる.<br>
+	 * 配列バインドをサポートしていないDB、またはカラムの型の場合は、通常の not in 句にフォールバックする.<br>
+	 * 配列バインドの場合、値が0件であれば条件は常に真となる.<br>
+	 * PostgreSQLで <code>plan_cache_mode</code> を <code>force_generic_plan</code> にしている場合、
+	 * 配列の中身を使わない実行計画になり行ごとに配列を走査するため、値の数に比例して検索が遅くなる（既定の <code>auto</code> では通常発生しない）.
+	 *
+	 * @param <V> 値の型
+	 * @param col bind column name
+	 * @param valueList 値の集合
+	 * @return T
+	 */
+	<V> T notInArray(String col, Iterable<V> valueList);
+
+	/**
 	 * Where句に like 条件を追加する. 検索文字列はエスケープしない.
 	 *
 	 * @param col bind column name
