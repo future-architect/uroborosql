@@ -9,9 +9,9 @@ package jp.co.future.uroborosql.node;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
@@ -152,7 +152,7 @@ public class ParenBindVariableNode extends ExpressionNode {
 		}
 
 		// 行のクラスごとのフィールドキャッシュ。行ごとにクラス階層のリフレクション走査を繰り返さないために使用する
-		var fieldsCache = new HashMap<Class<?>, Collection<Field>>();
+		var fieldsCache = new HashMap<Class<?>, List<Field>>();
 		var flattenValues = new ArrayList<Object>();
 		var columnCount = 0;
 		for (var i = 0; i < length; i++) {
@@ -195,7 +195,7 @@ public class ParenBindVariableNode extends ExpressionNode {
 	 * @param fieldsCache 行のクラスごとのフィールドキャッシュ
 	 * @return 列値の配列
 	 */
-	private Object[] toTuple(final Object row, final Map<Class<?>, Collection<Field>> fieldsCache) {
+	private Object[] toTuple(final Object row, final Map<Class<?>, List<Field>> fieldsCache) {
 		if (row == null) {
 			throw new UroborosqlRuntimeException(
 					"Element of multi-column IN parameter must not be null. [" + expression + "]");

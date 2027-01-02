@@ -8,7 +8,6 @@ package jp.co.future.uroborosql;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -337,7 +336,7 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	private <V> T addMultiColumnInCondition(final String operator, final Iterable<V> valueList) {
 		// valueListの走査は1回に限定する（Stream由来など1回しか走査できないIterableも受け付けるため）
 		Class<?> beanType = null;
-		Collection<Field> fields = null;
+		List<Field> fields = null;
 		var tuples = new ArrayList<Object[]>();
 		for (var value : valueList) {
 			if (value == null) {
