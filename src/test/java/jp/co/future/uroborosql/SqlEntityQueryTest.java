@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.exception.DataNonUniqueException;
+import jp.co.future.uroborosql.exception.ParameterNotFoundRuntimeException;
 import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.exception.UroborosqlSQLException;
 import jp.co.future.uroborosql.model.Product;
@@ -39,6 +42,171 @@ public class SqlEntityQueryTest extends AbstractDbTest {
 			assertThat(p.getVersionNo(), is(not(nullValue())));
 		});
 		assertThat(products.size(), is(2));
+	}
+
+	/**
+	 * 複数列に対するin条件のテストケース。<br>
+	 * キーBeanのフィールド宣言順（productId, productName）で行値の組み合わせ判定が行われること。
+	 */
+	@Test
+	void testCollectMultiColumnIn() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 両列とも一致する2行が取得できる
+		var products = agent.query(Product.class)
+				.in(List.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名1")))
+				.collect();
+		assertThat(products.size(), is(2));
+		assertThat(products.get(0).getProductId(), is(0));
+		assertThat(products.get(1).getProductId(), is(1));
+
+		// 列単位ではなく行値の組み合わせで判定されること（PRODUCT_ID:1 と 商品名0 の組み合わせは存在しない）
+		products = agent.query(Product.class)
+				.in(List.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名0")))
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).getProductId(), is(0));
+	}
+
+	/**
+	 * 複数列に対するnot in条件のテストケース。
+	 */
+	@Test
+	void testCollectMultiColumnNotIn() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		var products = agent.query(Product.class)
+				.notIn(List.of(new ProductKey(0, "商品名0")))
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).getProductId(), is(1));
+	}
+
+	/**
+	 * 複数列に対するin条件と他の条件の組み合わせのテストケース。
+	 */
+	@Test
+	void testCollectMultiColumnInWithOtherCondition() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 単一列条件との組み合わせ
+		var products = agent.query(Product.class)
+				.in(List.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名1")))
+				.equal("janCode", "1234567890124")
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).getProductId(), is(1));
+
+		// ソート・件数制限との組み合わせ
+		products = agent.query(Product.class)
+				.in(List.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名1")))
+				.desc("productId")
+				.limit(1)
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).getProductId(), is(1));
+	}
+
+	/**
+	 * 複数列に対するin条件が失敗するテストケース。
+	 */
+	@Test
+	void testCollectMultiColumnInAbnormal() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		// 空のリスト
+		try {
+			agent.query(Product.class)
+					.in(List.of())
+					.collect();
+			fail();
+		} catch (ParameterNotFoundRuntimeException ex) {
+			// OK
+		}
+
+		// テーブルに存在しない列をフィールドに持つBean
+		try {
+			agent.query(Product.class)
+					.in(List.of(new NoMatchColumnKey(0, "商品名0")))
+					.collect();
+			fail();
+		} catch (UroborosqlRuntimeException ex) {
+			// OK
+		}
+
+		// 要素の型が混在するリスト
+		try {
+			agent.query(Product.class)
+					.in(List.of(new ProductKey(0, "商品名0"), new NoMatchColumnKey(1, "商品名1")))
+					.collect();
+			fail();
+		} catch (UroborosqlRuntimeException ex) {
+			// OK
+		}
+	}
+
+	/**
+	 * 複数列に対するin条件に、1回しか走査できないIterable（Stream由来）を指定できること。
+	 */
+	@Test
+	void testCollectMultiColumnInWithOneShotIterable() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		Iterable<ProductKey> keys = Stream.of(new ProductKey(0, "商品名0"), new ProductKey(1, "商品名1"))::iterator;
+		var products = agent.query(Product.class)
+				.in(keys)
+				.collect();
+		assertThat(products.size(), is(2));
+	}
+
+	/**
+	 * 複数列に対するin条件に非staticな内部クラスのキーBeanを指定しても、合成フィールド（this$0）が列として扱われないこと。
+	 */
+	@Test
+	void testCollectMultiColumnInWithInnerClassBean() {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		var products = agent.query(Product.class)
+				.in(List.of(new InnerProductKey(0, "商品名0")))
+				.collect();
+		assertThat(products.size(), is(1));
+		assertThat(products.get(0).getProductId(), is(0));
+	}
+
+	/**
+	 * 非staticな内部クラスのキーBean（合成フィールド this$0 を持つ）
+	 */
+	private class InnerProductKey {
+		@SuppressWarnings("unused")
+		final Integer productId;
+		@SuppressWarnings("unused")
+		final String productName;
+
+		InnerProductKey(final Integer productId, final String productName) {
+			this.productId = productId;
+			this.productName = productName;
+		}
+	}
+
+	/**
+	 * テーブルに存在しない列（noMatchColumn）をフィールドに持つキーBean
+	 */
+	private static class NoMatchColumnKey {
+		@SuppressWarnings("unused")
+		final Integer productId;
+		@SuppressWarnings("unused")
+		final String noMatchColumn;
+
+		NoMatchColumnKey(final Integer productId, final String noMatchColumn) {
+			this.productId = productId;
+			this.noMatchColumn = noMatchColumn;
+		}
 	}
 
 	@Test

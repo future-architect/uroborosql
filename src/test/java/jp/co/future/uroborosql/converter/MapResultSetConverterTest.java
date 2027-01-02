@@ -14,6 +14,7 @@ import java.time.Month;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -79,7 +80,7 @@ public class MapResultSetConverterTest {
 
 	@BeforeEach
 	public void setUp() {
-		url = "jdbc:h2:mem:" + this.getClass().getSimpleName() + System.currentTimeMillis();
+		url = "jdbc:h2:mem:" + this.getClass().getSimpleName() + UUID.randomUUID();
 	}
 
 	@Test

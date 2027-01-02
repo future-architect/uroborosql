@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -98,6 +100,20 @@ public final class BeanAccessor {
 	}
 
 	/**
+	 * 指定したクラスの持つ全てのフィールドを宣言順（親クラスのフィールドが先）で取得する
+	 *
+	 * @param cls 型
+	 * @return 変更不可の{@literal List<Field>}
+	 */
+	public static List<Field> fieldsInDeclarationOrder(final Class<?> cls) {
+		// fields() を LinkedHashMap 化して順序を保証しないのは、fields() がバッチ実行時に
+		// 1行ごとに呼び出されるホットパスにあり、既存経路への性能影響を避けるため
+		var fieldMap = new LinkedHashMap<String, Field>();
+		walkFields(cls, fieldMap);
+		return List.copyOf(fieldMap.values());
+	}
+
+	/**
 	 * 指定したクラスの持つ全てのフィールドを再帰的に探索して取得する
 	 *
 	 * @param cls 型
@@ -109,8 +125,9 @@ public final class BeanAccessor {
 		}
 		var superClass = cls.getSuperclass();
 		walkFields(superClass, fieldMap);
+		// synthetic（内部クラスの this$0 等）はBeanのプロパティではないため除外する
 		Arrays.stream(cls.getDeclaredFields())
-				.filter(f -> !Modifier.isStatic(f.getModifiers()))
+				.filter(f -> !Modifier.isStatic(f.getModifiers()) && !f.isSynthetic())
 				.forEach(f -> fieldMap.put(f.getName(), f));
 	}
 

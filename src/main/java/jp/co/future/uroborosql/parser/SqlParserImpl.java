@@ -244,7 +244,7 @@ public class SqlParserImpl implements SqlParser {
 		var s = tokenizer.skipToken();
 		if (s.startsWith("(") && s.endsWith(")")) {
 			peek().addChild(new ParenBindVariableNode(expressionParser, Math.max(this.position - 2, 0), expr, s,
-					outputBindComment));
+					outputBindComment, isMultiColumnDummyValue(s)));
 		} else if (expr.startsWith("#")) {
 			peek().addChild(new EmbeddedValueNode(expressionParser, Math.max(this.position - 2, 0), expr.substring(1),
 					true, s));
@@ -292,6 +292,24 @@ public class SqlParserImpl implements SqlParser {
 	 */
 	protected void push(final Node node) {
 		nodeStack.push(node);
+	}
+
+	/**
+	 * ダミー値が複数列IN句の形式（外側カッコの直後にさらにカッコが続く）かどうかを判定する。<br>
+	 * バインドされる値の形状から判定しないのは、List&lt;int[]&gt; 等を単一列IN句に
+	 * バインドしている既存の利用を壊さないため。
+	 *
+	 * @param token ダミー値のトークン（カッコで始まりカッコで終わる文字列）
+	 * @return 複数列IN句形式の場合は<code>true</code>
+	 */
+	private static boolean isMultiColumnDummyValue(final String token) {
+		for (var i = 1; i < token.length(); i++) {
+			var c = token.charAt(i);
+			if (!Character.isWhitespace(c)) {
+				return c == '(';
+			}
+		}
+		return false;
 	}
 
 	/**

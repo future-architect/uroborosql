@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.sql.Connection;
 import java.util.List;
+import java.util.UUID;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -41,7 +42,7 @@ public class SqlConfigTest {
 	@BeforeEach
 	public void setUp() throws Exception {
 		ds = new JdbcDataSource();
-		ds.setURL(JDBC_URL + System.currentTimeMillis() + ";DB_CLOSE_DELAY=-1");
+		ds.setURL(JDBC_URL + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
 		ds.setUser(JDBC_USER);
 		ds.setPassword(JDBC_PASSWORD);
 

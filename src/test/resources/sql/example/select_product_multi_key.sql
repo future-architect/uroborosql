@@ -1,0 +1,7 @@
+SELECT /* _SQL_ID_ */
+	*
+FROM
+	PRODUCT
+WHERE 1 = 1
+AND	(PRODUCT_ID, PRODUCT_NAME)	IN	/*productKeys*/((0, '商品名0'), (2, '商品名2'))
+ORDER BY PRODUCT_ID

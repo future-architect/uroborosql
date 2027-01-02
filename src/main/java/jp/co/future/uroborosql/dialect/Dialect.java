@@ -186,6 +186,15 @@ public interface Dialect {
 		return true;
 	}
 
+	/**
+	 * 複数列に対するIN句（<code>(COL1, COL2) IN ((?, ?), (?, ?))</code>）をサポートしているか.
+	 *
+	 * @return 複数列に対するIN句をサポートしている場合<code>true</code>
+	 */
+	default boolean supportsMultiColumnIn() {
+		return true;
+	}
+
 	String getSequenceNextValSql(String sequenceName);
 
 	/**

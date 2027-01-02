@@ -107,6 +107,7 @@ public class MsSqlDialectTest {
 		assertThat(dialect.supportsUpdateChained(), is(true));
 		assertThat(dialect.needsStrictSqlTypeForNullSetting(), is(true));
 		assertThat(dialect.supportsBatchGeneratedKeys(), is(false));
+		assertThat(dialect.supportsMultiColumnIn(), is(false));
 	}
 
 	@Test

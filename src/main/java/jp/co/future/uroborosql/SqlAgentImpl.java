@@ -2013,11 +2013,19 @@ public class SqlAgentImpl implements SqlAgent, ServiceLoggingSupport, Performanc
 								.append(System.lineSeparator());
 						if (executionContext instanceof ExecutionContextImpl) {
 							var bindParameters = ((ExecutionContextImpl) executionContext).getBindParameters();
-							for (var i = 0; i < bindParameters.length; i++) {
-								var parameter = bindParameters[i];
-								builder.append("Bind Parameter.[INDEX[").append(i + 1).append("], ")
+							// パラメータの並び順(i + 1)をINDEXとして出力しないのは、IN句で展開された
+							// パラメータが複数のインデックスを消費するため、実際のバインド位置とズレるから
+							var parameterIndex = 1;
+							for (var parameter : bindParameters) {
+								var parameterCount = parameter.getParameterCount();
+								builder.append("Bind Parameter.[INDEX[").append(parameterIndex);
+								if (parameterCount > 1) {
+									builder.append("-").append(parameterIndex + parameterCount - 1);
+								}
+								builder.append("], ")
 										.append(parameter.toString())
 										.append("]").append(System.lineSeparator());
+								parameterIndex += parameterCount;
 							}
 						}
 						return builder.toString();

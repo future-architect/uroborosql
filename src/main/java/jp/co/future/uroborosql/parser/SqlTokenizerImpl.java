@@ -253,27 +253,30 @@ public class SqlTokenizerImpl implements SqlTokenizer {
 		var length = sql.length();
 		var endIndex = length;
 		var quote = position < length ? sql.charAt(position) : '\0';
-		var quoting = quote == '\'' || quote == '(';
 		if (quote == '(') {
-			quote = ')';
-		}
-		for (var i = quoting ? position + 1 : position; i < length; ++i) {
-			var c = sql.charAt(i);
-			if ((Character.isWhitespace(c) || c == ',' || c == ')' || c == '(') && !quoting) {
-				endIndex = i;
-				break;
-			} else if (c == '/' && i + 1 < length && sql.charAt(i + 1) == '*') {
-				endIndex = i;
-				break;
-			} else if (c == '-' && i + 1 < length && sql.charAt(i + 1) == '-') {
-				endIndex = i;
-				break;
-			} else if (quoting && quote == '\'' && c == '\'' && (i + 1 >= length || sql.charAt(i + 1) != '\'')) {
-				endIndex = i + 1;
-				break;
-			} else if (quoting && c == quote) {
-				endIndex = i + 1;
-				break;
+			endIndex = parenTokenEndIndex();
+		} else {
+			var quoting = quote == '\'';
+			for (var i = quoting ? position + 1 : position; i < length; ++i) {
+				var c = sql.charAt(i);
+				if ((Character.isWhitespace(c) || c == ',' || c == ')' || c == '(') && !quoting) {
+					endIndex = i;
+					break;
+				} else if (!quoting && c == '/' && i + 1 < length && sql.charAt(i + 1) == '*') {
+					endIndex = i;
+					break;
+				} else if (!quoting && c == '-' && i + 1 < length && sql.charAt(i + 1) == '-') {
+					endIndex = i;
+					break;
+				} else if (quoting && c == '\'') {
+					if (i + 1 < length && sql.charAt(i + 1) == '\'') {
+						// '' はエスケープされた引用符のため文字列リテラルを終了しない
+						i++;
+					} else {
+						endIndex = i + 1;
+						break;
+					}
+				}
 			}
 		}
 		token = sql.substring(position, endIndex);
@@ -281,6 +284,48 @@ public class SqlTokenizerImpl implements SqlTokenizer {
 		nextTokenType = TokenType.SQL;
 		position = endIndex;
 		return token;
+	}
+
+	/**
+	 * カッコで始まるトークンの終了位置を取得する。<br>
+	 * 複数列IN句のダミー値（例： <code>((1, 'a'), (2, 'b'))</code> ）を1トークンとして扱えるよう、
+	 * カッコの深さと文字列リテラルを考慮して対応する閉じカッコを探す。
+	 *
+	 * @return トークンの終了位置
+	 */
+	private int parenTokenEndIndex() {
+		var length = sql.length();
+		var depth = 0;
+		var inLiteral = false;
+		var firstCloseIndex = -1;
+		for (var i = position; i < length; i++) {
+			var c = sql.charAt(i);
+			if (inLiteral) {
+				if (c == '\'') {
+					if (i + 1 < length && sql.charAt(i + 1) == '\'') {
+						// '' はエスケープされた引用符のため文字列リテラルを終了しない
+						i++;
+					} else {
+						inLiteral = false;
+					}
+				}
+			} else if (c == '\'') {
+				inLiteral = true;
+			} else if (c == '(') {
+				depth++;
+			} else if (c == ')') {
+				if (firstCloseIndex < 0) {
+					firstCloseIndex = i;
+				}
+				depth--;
+				if (depth == 0) {
+					return i + 1;
+				}
+			}
+		}
+		// 対応する閉じカッコがない不正なSQL。後続のSQL全体をトークンとして飲み込まないよう、
+		// 最初に出現した閉じカッコ（無ければSQL末尾）で打ち切る
+		return firstCloseIndex >= 0 ? firstCloseIndex + 1 : length;
 	}
 
 	/**

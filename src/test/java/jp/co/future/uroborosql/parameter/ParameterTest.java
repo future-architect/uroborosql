@@ -3,14 +3,20 @@ package jp.co.future.uroborosql.parameter;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.JDBCType;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.text.ParseException;
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.Clock;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -160,6 +166,77 @@ public class ParameterTest {
 							.param("data", "test".getBytes()).count(),
 					is(1));
 		}
+	}
+
+	/**
+	 * バインド時に消費するパラメータインデックス数の取得。<br>
+	 * Iterableは要素数分、それ以外（配列は{@link java.sql.Array}として1インデックスにバインドされる）は1を返すこと。
+	 */
+	@Test
+	void testGetParameterCount() {
+		assertThat(new Parameter("key", "value").getParameterCount(), is(1));
+		assertThat(new Parameter("key", null).getParameterCount(), is(1));
+		assertThat(new Parameter("key", List.of(1, 2, 3)).getParameterCount(), is(3));
+		assertThat(new Parameter("key", List.of()).getParameterCount(), is(0));
+
+		// Collection以外のIterable
+		Iterable<Integer> iterable = () -> List.of(10, 20).iterator();
+		assertThat(new Parameter("key", iterable).getParameterCount(), is(2));
+
+		// 配列はIN句のバインドでは展開されない
+		assertThat(new Parameter("key", new int[] { 1, 2 }).getParameterCount(), is(1));
+
+		// 出力パラメータは値の型によらず常に1
+		assertThat(new OutParameter("key", java.sql.JDBCType.INTEGER).getParameterCount(), is(1));
+	}
+
+	/**
+	 * バインドインデックスごとにSQLTypeを解決してバインドするテストケース。<br>
+	 * Iterableの要素ごとに解決したSQLTypeが適用され、解決できないインデックスにはパラメータ自身のSQLTypeが適用されること。
+	 */
+	@Test
+	void testSetParameter_sqlTypeResolver() throws SQLException {
+		var calls = new ArrayList<String>();
+		var stmt = (PreparedStatement) Proxy.newProxyInstance(this.getClass().getClassLoader(),
+				new Class<?>[] { PreparedStatement.class },
+				(proxy, method, args) -> {
+					switch (method.getName()) {
+					case "getConnection":
+						// BindParameterMapperManager#toJdbcはInteger/Listの変換でConnectionを使用しない
+						return null;
+					case "setObject":
+					case "setNull":
+						calls.add(method.getName() + Arrays.toString(args));
+						return null;
+					default:
+						throw new UnsupportedOperationException(method.getName());
+					}
+				});
+		var manager = new BindParameterMapperManager(Clock.systemDefaultZone());
+
+		// インデックス5, 6のみSQLTypeを解決できる。入れ子のIterableは展開されず1つの値としてバインドされる
+		var parameter = new Parameter("ids", Arrays.asList(1, null, List.of(3), 4), JDBCType.VARCHAR);
+		var nextIndex = parameter.setParameter(stmt, 5, manager, index -> {
+			switch (index) {
+			case 5:
+				return JDBCType.INTEGER;
+			case 6:
+				return JDBCType.BIGINT;
+			default:
+				return null;
+			}
+		});
+		assertThat(nextIndex, is(9));
+		assertThat(calls, is(List.of(
+				"setObject[5, 1, " + java.sql.Types.INTEGER + "]",
+				"setNull[6, " + java.sql.Types.BIGINT + "]",
+				"setObject[7, [3], " + java.sql.Types.VARCHAR + "]",
+				"setObject[8, 4, " + java.sql.Types.VARCHAR + "]")));
+
+		// Iterable以外の値は展開されないため、通常のバインドと同じ結果になる
+		calls.clear();
+		assertThat(new Parameter("id", 1).setParameter(stmt, 1, manager, index -> JDBCType.INTEGER), is(2));
+		assertThat(calls, is(List.of("setObject[1, 1]")));
 	}
 
 	@Test

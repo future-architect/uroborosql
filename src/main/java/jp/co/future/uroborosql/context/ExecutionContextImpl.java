@@ -862,7 +862,8 @@ public class ExecutionContextImpl implements ExecutionContext, SqlConfigAware, S
 		var parameterIndex = 1;
 		for (var bindParameter : bindParameters) {
 			var parameter = bindParameter;
-			if (!paramSqlTypeMap.isEmpty() && paramSqlTypeMap.containsKey(parameterIndex)) {
+			if (!paramSqlTypeMap.isEmpty() && paramSqlTypeMap.containsKey(parameterIndex)
+					&& !isSqlTypePerElementRequired(parameter)) {
 				parameter.setSqlType(JDBCType.valueOf(paramSqlTypeMap.get(parameterIndex)));
 			}
 			// パラメータ設定前イベント発行
@@ -872,7 +873,14 @@ public class ExecutionContextImpl implements ExecutionContext, SqlConfigAware, S
 						.forEach(listener -> listener.accept(eventObj));
 				parameter = eventObj.getParameter();
 			}
-			parameterIndex = parameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager);
+			if (!paramSqlTypeMap.isEmpty() && isSqlTypePerElementRequired(parameter)) {
+				parameterIndex = parameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager,
+						index -> paramSqlTypeMap.containsKey(index)
+								? JDBCType.valueOf(paramSqlTypeMap.get(index))
+								: null);
+			} else {
+				parameterIndex = parameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager);
+			}
 			matchParams.add(parameter.getParameterName());
 		}
 		// SQL上のバインドパラメータ群（bindNames）に対応する値がすべて設定されているかどうかをチェックする
@@ -882,6 +890,19 @@ public class ExecutionContextImpl implements ExecutionContext, SqlConfigAware, S
 			throw new ParameterNotFoundRuntimeException("Parameter " + missMatchParams.toString() + " is not found.");
 		}
 		return this;
+	}
+
+	/**
+	 * SQLTypeを要素単位で適用する必要があるパラメータかどうかを判定する。<br>
+	 * IN句で展開されるパラメータは要素ごとにバインドインデックスが異なり、複数列IN句では
+	 * 列（＝SQLType）も要素ごとに異なるため、パラメータ単位のSQLType設定では正しくバインドできない。
+	 *
+	 * @param parameter 判定対象パラメータ
+	 * @return 要素単位でSQLTypeを適用する場合<code>true</code>
+	 */
+	private static boolean isSqlTypePerElementRequired(final Parameter parameter) {
+		// Parameterのサブクラス（Stream/Reader/Out/InOutParameter）は値を特別に扱うため対象外とする
+		return parameter.getClass() == Parameter.class && parameter.getValue() instanceof Iterable;
 	}
 
 	/**

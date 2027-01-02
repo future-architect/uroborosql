@@ -117,6 +117,24 @@ public interface ExtractionCondition<T> {
 	<V> T in(String col, Iterable<V> valueList);
 
 	/**
+	 * Where句に複数列に対する in 条件を追加する.<br>
+	 * 条件に指定する列はJavaBeanのフィールドとして宣言する。フィールドの宣言順（親クラスのフィールドが先）が列の並び順になる.
+	 *
+	 * <pre>
+	 * agent.query(Product.class)
+	 *     .in(List.of(new ProductKey(1, "商品1"), new ProductKey(2, "商品2")))
+	 *     .collect();
+	 * →  WHERE (PRODUCT_ID, PRODUCT_NAME) IN ((?, ?), (?, ?))
+	 * </pre>
+	 *
+	 * @param <V> 値の型
+	 * @param valueList 条件列をフィールドに持つJavaBeanの集合
+	 * @return T
+	 * @throws jp.co.future.uroborosql.exception.UroborosqlRuntimeException 接続先のDBが複数列に対するIN句をサポートしていない場合（SQL Serverなど）
+	 */
+	<V> T in(Iterable<V> valueList);
+
+	/**
 	 * Where句に not in 条件を追加する.
 	 *
 	 * @param <V> 値の型
@@ -135,6 +153,24 @@ public interface ExtractionCondition<T> {
 	 * @return T
 	 */
 	<V> T notIn(String col, Iterable<V> valueList);
+
+	/**
+	 * Where句に複数列に対する not in 条件を追加する.<br>
+	 * 条件に指定する列はJavaBeanのフィールドとして宣言する。フィールドの宣言順（親クラスのフィールドが先）が列の並び順になる.
+	 *
+	 * <pre>
+	 * agent.query(Product.class)
+	 *     .notIn(List.of(new ProductKey(1, "商品1"), new ProductKey(2, "商品2")))
+	 *     .collect();
+	 * →  WHERE (PRODUCT_ID, PRODUCT_NAME) NOT IN ((?, ?), (?, ?))
+	 * </pre>
+	 *
+	 * @param <V> 値の型
+	 * @param valueList 条件列をフィールドに持つJavaBeanの集合
+	 * @return T
+	 * @throws jp.co.future.uroborosql.exception.UroborosqlRuntimeException 接続先のDBが複数列に対するIN句をサポートしていない場合（SQL Serverなど）
+	 */
+	<V> T notIn(Iterable<V> valueList);
 
 	/**
 	 * Where句に like 条件を追加する. 検索文字列はエスケープしない.

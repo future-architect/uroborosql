@@ -177,4 +177,16 @@ public class MsSqlDialect extends AbstractDialect {
 	public boolean supportsBatchGeneratedKeys() {
 		return false;
 	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * SQLServerは行値式をサポートしていない
+	 *
+	 * @see jp.co.future.uroborosql.dialect.Dialect#supportsMultiColumnIn()
+	 */
+	@Override
+	public boolean supportsMultiColumnIn() {
+		return false;
+	}
 }

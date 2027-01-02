@@ -17,12 +17,81 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.converter.MapResultSetConverter;
 import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.model.Product;
+import jp.co.future.uroborosql.testlog.TestAppender;
 import jp.co.future.uroborosql.utils.CaseFormat;
 
 public class SqlUpdateTest extends AbstractDbTest {
+
+	/**
+	 * SQL実行失敗時の例外ログのバインドパラメータINDEXが実際のバインド位置と一致するテストケース。<br>
+	 * IN句で展開されたパラメータは複数のインデックスを消費するため、範囲形式（INDEX[2-3]）で出力されること。
+	 */
+	@Test
+	void testExceptionLogBindParameterIndex() throws Exception {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		var logs = TestAppender.getLogbackLogs(() -> {
+			try {
+				// 2行のPRODUCT_IDを同じ値に更新して一意制約違反を発生させる
+				agent.updateWith("update PRODUCT set PRODUCT_ID = /*newId*/9 where PRODUCT_ID in /*ids*/(0, 1)")
+						.param("newId", 9)
+						.param("ids", List.of(0, 1))
+						.count();
+				fail();
+			} catch (Exception ex) {
+				// OK
+			}
+		});
+		assertThat(logs.stream()
+				.anyMatch(log -> log.startsWith("Bind Parameter.[INDEX[1]") && log.contains("name[newId]")),
+				is(true));
+		assertThat(logs.stream()
+				.anyMatch(log -> log.startsWith("Bind Parameter.[INDEX[2-3]") && log.contains("name[ids]")),
+				is(true));
+	}
+
+	/**
+	 * 複数列に対するIN句を使用した更新処理のテストケース。<br>
+	 * IN句の前後に別のバインド変数があっても、行値の組み合わせに一致する行のみ更新されること。
+	 */
+	@Test
+	void testUpdateMultiColumnIn() throws Exception {
+		// 事前条件
+		cleanInsert(Paths.get("src/test/resources/data/setup", "testExecuteQuery.ltsv"));
+
+		var sql = "update PRODUCT set PRODUCT_DESCRIPTION = /*description*/'' "
+				+ "where (PRODUCT_ID, PRODUCT_NAME) in /*productKeys*/((0, '商品名0')) and VERSION_NO = /*versionNo*/0";
+
+		// 行値がJavaBeanの場合（PRODUCT_ID:1 と 商品名0 の組み合わせは存在しないため更新されない）
+		var updateCount = agent.updateWith(sql)
+				.param("description", "Bean更新")
+				.param("productKeys", List.of(
+						new ProductKey(0, "商品名0"),
+						new ProductKey(1, "商品名0")))
+				.param("versionNo", 0)
+				.count();
+		assertThat(updateCount, is(1));
+		assertThat(agent.find(Product.class, 0).orElseThrow().getProductDescription(), is("Bean更新"));
+		assertThat(agent.find(Product.class, 1).orElseThrow().getProductDescription(), is("1番目の商品"));
+
+		// 行値が配列の場合
+		updateCount = agent.updateWith(sql)
+				.param("description", "配列更新")
+				.param("productKeys", List.of(
+						new Object[] { 0, "商品名0" },
+						new Object[] { 1, "商品名1" }))
+				.param("versionNo", 0)
+				.count();
+		assertThat(updateCount, is(2));
+		assertThat(agent.find(Product.class, 0).orElseThrow().getProductDescription(), is("配列更新"));
+		assertThat(agent.find(Product.class, 1).orElseThrow().getProductDescription(), is("配列更新"));
+	}
+
 	/**
 	 * DB更新処理のテストケース。
 	 */
