@@ -10,7 +10,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -104,14 +103,14 @@ public final class BeanAccessor {
 	 * 指定したクラスの持つ全てのフィールドを宣言順（親クラスのフィールドが先）で取得する
 	 *
 	 * @param cls 型
-	 * @return {@literal List<Field>}
+	 * @return 変更不可の{@literal List<Field>}
 	 */
 	public static List<Field> fieldsInDeclarationOrder(final Class<?> cls) {
 		// fields() を LinkedHashMap 化して順序を保証しないのは、fields() がバッチ実行時に
 		// 1行ごとに呼び出されるホットパスにあり、既存経路への性能影響を避けるため
 		var fieldMap = new LinkedHashMap<String, Field>();
 		walkFields(cls, fieldMap);
-		return new ArrayList<>(fieldMap.values());
+		return List.copyOf(fieldMap.values());
 	}
 
 	/**

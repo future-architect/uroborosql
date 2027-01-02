@@ -8,11 +8,12 @@ package jp.co.future.uroborosql.node;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 
@@ -31,7 +32,9 @@ import jp.co.future.uroborosql.utils.BeanAccessor;
  * </pre>
  *
  * 複数列IN句の場合、パラメータの各要素（行）にはJavaBean/配列/Iterableを指定できる。
- * JavaBeanの場合はフィールドの宣言順（親クラスのフィールドが先）が列の並び順になる。
+ * JavaBeanの場合はフィールドの宣言順（親クラスのフィールドが先）が列の並び順になる。<br>
+ * 複数列IN句の場合は副作用として、行値をフラット化したリストを「評価式（ドットはアンダースコアに置換）+ __multiColumn」
+ * という名前のパラメータとしてコンテキストに登録する。
  *
  * @author H.Sugimoto
  */
@@ -140,7 +143,10 @@ public class ParenBindVariableNode extends ExpressionNode {
 	}
 
 	/**
-	 * 配列の値を複数列IN句として加工してバインドする
+	 * 配列の値を複数列IN句として加工してバインドする。<br>
+	 * 副作用として、行値をフラット化した変更不可のリストを「評価式（ドットはアンダースコアに置換）+ __multiColumn」
+	 * という名前のパラメータとして transformContext に登録し、バインド名にはその名前を使用する。
+	 * 登録したパラメータは変換後も transformContext に残る。
 	 *
 	 * @param transformContext transformコンテキスト
 	 * @param values バインドする値（行）の配列
@@ -153,30 +159,34 @@ public class ParenBindVariableNode extends ExpressionNode {
 
 		// 行のクラスごとのフィールドキャッシュ。行ごとにクラス階層のリフレクション走査を繰り返さないために使用する
 		var fieldsCache = new HashMap<Class<?>, List<Field>>();
-		var flattenValues = new ArrayList<Object>();
-		var columnCount = 0;
-		for (var i = 0; i < length; i++) {
-			var tuple = toTuple(Array.get(values, i), fieldsCache);
-			if (i == 0) {
-				if (tuple.length == 0) {
-					throw new UroborosqlRuntimeException(
-							"Multi-column IN parameter must have one or more columns. [" + expression + "]");
-				}
-				columnCount = tuple.length;
-			} else if (tuple.length != columnCount) {
-				throw new UroborosqlRuntimeException(
-						"Column count of multi-column IN parameter does not match. [" + expression + "] index:" + i
-								+ ", expected:" + columnCount + ", actual:" + tuple.length);
-			}
-			Collections.addAll(flattenValues, tuple);
+		var tuples = IntStream.range(0, length)
+				.mapToObj(i -> toTuple(Array.get(values, i), fieldsCache))
+				.collect(Collectors.toList());
+		var columnCount = tuples.get(0).length;
+		if (columnCount == 0) {
+			throw new UroborosqlRuntimeException(
+					"Multi-column IN parameter must have one or more columns. [" + expression + "]");
 		}
+		var mismatchIndex = IntStream.range(1, length)
+				.filter(i -> tuples.get(i).length != columnCount)
+				.findFirst();
+		if (mismatchIndex.isPresent()) {
+			var index = mismatchIndex.getAsInt();
+			throw new UroborosqlRuntimeException(
+					"Column count of multi-column IN parameter does not match. [" + expression + "] index:" + index
+							+ ", expected:" + columnCount + ", actual:" + tuples.get(index).length);
+		}
+		// 列値にnullを含められるよう、null不可の Collectors.toUnmodifiableList() / List.copyOf は使用しない
+		var flattenedValues = Collections.unmodifiableList(tuples.stream()
+				.flatMap(Arrays::stream)
+				.collect(Collectors.toList()));
 
 		var rowSqlPart = "(?" + ", ?".repeat(columnCount - 1) + ")";
 		transformContext.addSqlPart("(" + rowSqlPart + (", " + rowSqlPart).repeat(length - 1) + ")");
 		if (outputBindComment) {
 			transformContext.addSqlPart("/*").addSqlPart(expression).addSqlPart("*/");
 		}
-		transformContext.addBindVariables(flattenValues.toArray());
+		transformContext.addBindVariables(flattenedValues.toArray());
 		// フラット化した値を別名で再登録してバインド名にはその別名を使用する。
 		// 元のパラメータ名で上書きしないのは、同じパラメータを参照する複数列IN句が
 		// SQL中に複数回出現した場合に、2回目の評価がフラット化後の値を拾ってしまうため。
@@ -184,7 +194,7 @@ public class ParenBindVariableNode extends ExpressionNode {
 		// バインド値の個数の整合をこのノード1箇所で担保するため。
 		// ドットを置換するのは、ドットを含む名前が ExecutionContext#getParam でサブパラメータ参照と解釈されるため
 		var bindName = expression.replace('.', '_') + MULTI_COLUMN_SUFFIX;
-		transformContext.param(bindName, flattenValues);
+		transformContext.param(bindName, flattenedValues);
 		transformContext.addBindName(bindName);
 	}
 
@@ -199,8 +209,10 @@ public class ParenBindVariableNode extends ExpressionNode {
 		if (row == null) {
 			throw new UroborosqlRuntimeException(
 					"Element of multi-column IN parameter must not be null. [" + expression + "]");
+		} else if (row instanceof Object[]) {
+			return (Object[]) row;
 		} else if (row.getClass().isArray()) {
-			// プリミティブ型の配列も扱えるようにjava.lang.reflect.Array経由で要素を取得する
+			// プリミティブ型の配列はObject[]にキャストできないためjava.lang.reflect.Array経由で要素を取得する
 			return IntStream.range(0, Array.getLength(row))
 					.mapToObj(i -> Array.get(row, i))
 					.toArray();

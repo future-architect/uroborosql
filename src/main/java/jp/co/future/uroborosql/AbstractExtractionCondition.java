@@ -353,12 +353,9 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 						"All elements must be the same type. expected:" + beanType.getName()
 								+ ", actual:" + value.getClass().getName());
 			}
-			var tuple = new Object[fields.size()];
-			var i = 0;
-			for (var field : fields) {
-				tuple[i++] = BeanAccessor.value(field, value);
-			}
-			tuples.add(tuple);
+			tuples.add(fields.stream()
+					.map(field -> BeanAccessor.value(field, value))
+					.toArray());
 		}
 		if (tuples.isEmpty()) {
 			throw new ParameterNotFoundRuntimeException("Parameter is not set. [" + operator + " condition]");
