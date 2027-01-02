@@ -13,6 +13,7 @@ import java.sql.SQLType;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.IntFunction;
 import java.util.stream.StreamSupport;
 
 import jp.co.future.uroborosql.log.support.ServiceLoggingSupport;
@@ -146,6 +147,35 @@ public class Parameter implements ServiceLoggingSupport, SqlLoggingSupport {
 	public int setParameter(final PreparedStatement preparedStatement, final int index,
 			final BindParameterMapperManager parameterMapperManager) throws SQLException {
 		return setInParameter(preparedStatement, index, parameterMapperManager);
+	}
+
+	/**
+	 * ステートメントへパラメータ値をバインド。<br>
+	 * 値が{@link Iterable}の場合、IN句の展開により要素ごとにバインドインデックスが異なるため、
+	 * バインドインデックスごとに解決したSQLTypeを適用する。
+	 *
+	 * @param preparedStatement ステートメント
+	 * @param index パラメータインデックス
+	 * @param parameterMapperManager パラメータ変換管理クラス
+	 * @param sqlTypeResolver バインドインデックスからSQLTypeを解決する関数。<code>null</code>を返した場合はこのパラメータのSQLTypeを適用する
+	 * @return 次のパラメータインデックス
+	 * @throws SQLException SQL例外
+	 */
+	public int setParameter(final PreparedStatement preparedStatement, final int index,
+			final BindParameterMapperManager parameterMapperManager, final IntFunction<SQLType> sqlTypeResolver)
+			throws SQLException {
+		if (!(value instanceof Iterable)) {
+			return setParameter(preparedStatement, index, parameterMapperManager);
+		}
+		var parameterIndex = index;
+		parameterLog(parameterIndex);
+		for (var e : (Iterable<?>) value) {
+			var elementSqlType = sqlTypeResolver.apply(parameterIndex);
+			setParameterObject(preparedStatement, parameterIndex, e, parameterMapperManager,
+					elementSqlType != null ? elementSqlType : sqlType);
+			parameterIndex++;
+		}
+		return parameterIndex;
 	}
 
 	/**
@@ -295,6 +325,22 @@ public class Parameter implements ServiceLoggingSupport, SqlLoggingSupport {
 	 */
 	private void setParameterObject(final PreparedStatement preparedStatement, final int parameterIndex,
 			final Object param, final BindParameterMapperManager parameterMapperManager) throws SQLException {
+		setParameterObject(preparedStatement, parameterIndex, param, parameterMapperManager, this.sqlType);
+	}
+
+	/**
+	 * SQLTypeを指定してステートメントへパラメータ値をバインド。
+	 *
+	 * @param preparedStatement ステートメント
+	 * @param parameterIndex パラメータインデックス
+	 * @param param パラメータ
+	 * @param parameterMapperManager パラメータ変換管理クラス
+	 * @param sqlType 適用するSQLType
+	 * @throws SQLException SQL例外
+	 */
+	private void setParameterObject(final PreparedStatement preparedStatement, final int parameterIndex,
+			final Object param, final BindParameterMapperManager parameterMapperManager, final SQLType sqlType)
+			throws SQLException {
 		//JDBCの受け付ける型に変換
 		var jdbcParam = parameterMapperManager.toJdbc(param, preparedStatement.getConnection());
 		if (Objects.equals(sqlType, SQL_TYPE_NOT_SET)) {

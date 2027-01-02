@@ -874,8 +874,10 @@ public class ExecutionContextImpl implements ExecutionContext, SqlConfigAware, S
 				parameter = eventObj.getParameter();
 			}
 			if (!paramSqlTypeMap.isEmpty() && isSqlTypePerElementRequired(parameter)) {
-				parameterIndex = bindIterableParamWithSqlType(preparedStatement, paramSqlTypeMap, parameter,
-						parameterIndex);
+				parameterIndex = parameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager,
+						index -> paramSqlTypeMap.containsKey(index)
+								? JDBCType.valueOf(paramSqlTypeMap.get(index))
+								: null);
 			} else {
 				parameterIndex = parameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager);
 			}
@@ -901,30 +903,6 @@ public class ExecutionContextImpl implements ExecutionContext, SqlConfigAware, S
 	private static boolean isSqlTypePerElementRequired(final Parameter parameter) {
 		// Parameterのサブクラス（Stream/Reader/Out/InOutParameter）は値を特別に扱うため対象外とする
 		return parameter.getClass() == Parameter.class && parameter.getValue() instanceof Iterable;
-	}
-
-	/**
-	 * IN句で展開されるパラメータを、バインドインデックスごとのSQLTypeを適用しながら要素単位でバインドする。
-	 *
-	 * @param preparedStatement ステートメント
-	 * @param paramSqlTypeMap バインドパラメータの添え字（1始まり）をキー、SQLType（の数値）を値とするMap
-	 * @param parameter バインドするパラメータ
-	 * @param index バインド開始インデックス
-	 * @return 次のパラメータインデックス
-	 * @throws SQLException SQL例外
-	 */
-	private int bindIterableParamWithSqlType(final PreparedStatement preparedStatement,
-			final Map<Integer, Integer> paramSqlTypeMap, final Parameter parameter, final int index)
-			throws SQLException {
-		var parameterIndex = index;
-		for (var element : (Iterable<?>) parameter.getValue()) {
-			var elementParameter = new Parameter(parameter.getParameterName(), element);
-			if (paramSqlTypeMap.containsKey(parameterIndex)) {
-				elementParameter.setSqlType(JDBCType.valueOf(paramSqlTypeMap.get(parameterIndex)));
-			}
-			parameterIndex = elementParameter.setParameter(preparedStatement, parameterIndex, parameterMapperManager);
-		}
-		return parameterIndex;
 	}
 
 	/**
