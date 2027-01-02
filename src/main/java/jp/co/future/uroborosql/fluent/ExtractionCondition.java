@@ -130,6 +130,7 @@ public interface ExtractionCondition<T> {
 	 * @param <V> 値の型
 	 * @param valueList 条件列をフィールドに持つJavaBeanの集合
 	 * @return T
+	 * @throws jp.co.future.uroborosql.exception.UroborosqlRuntimeException 接続先のDBが複数列に対するIN句をサポートしていない場合（SQL Serverなど）
 	 */
 	<V> T in(Iterable<V> valueList);
 
@@ -167,6 +168,7 @@ public interface ExtractionCondition<T> {
 	 * @param <V> 値の型
 	 * @param valueList 条件列をフィールドに持つJavaBeanの集合
 	 * @return T
+	 * @throws jp.co.future.uroborosql.exception.UroborosqlRuntimeException 接続先のDBが複数列に対するIN句をサポートしていない場合（SQL Serverなど）
 	 */
 	<V> T notIn(Iterable<V> valueList);
 

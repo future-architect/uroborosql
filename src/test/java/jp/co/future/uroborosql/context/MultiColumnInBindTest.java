@@ -2,6 +2,7 @@ package jp.co.future.uroborosql.context;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 
 import java.lang.reflect.Proxy;
 import java.sql.ParameterMetaData;
@@ -14,13 +15,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import jp.co.future.uroborosql.UroboroSQL;
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.config.SqlConfig;
 import jp.co.future.uroborosql.dialect.MsSqlDialect;
+import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
+import jp.co.future.uroborosql.model.Product;
 import jp.co.future.uroborosql.parser.SqlParserImpl;
 
 /**
- * 複数列IN句のバインドで、厳密なSQLType指定が必要なDB（{@link MsSqlDialect}）の場合に
- * バインドインデックスごとのSQLTypeが適用されることのテストケース。
+ * {@link MsSqlDialect} を使用した場合の複数列IN句のテストケース。<br>
+ * 厳密なSQLType指定が必要なDBでバインドインデックスごとのSQLTypeが適用されること、
+ * および複数列IN句をサポートしないDBでエンティティAPIの呼び出しがエラーになることを確認する。
  */
 public class MultiColumnInBindTest {
 	private SqlConfig config;
@@ -78,6 +83,31 @@ public class MultiColumnInBindTest {
 				"1:1:" + Types.INTEGER,
 				"2:2:" + Types.VARCHAR,
 				"3:3:" + Types.INTEGER)));
+	}
+
+	/**
+	 * 複数列IN句をサポートしないDBの場合、SQLの実行を待たず in() / notIn() の呼び出し時点で例外がスローされること。
+	 */
+	@Test
+	void testEntityApiNotSupported() throws Exception {
+		try (var agent = config.agent()) {
+			agent.update("ddl/create_tables").count();
+			var keys = List.of(new ProductKey(1, "A"));
+
+			var query = agent.query(Product.class);
+			var ex = assertThrowsExactly(UroborosqlRuntimeException.class, () -> query.in(keys));
+			assertThat(ex.getMessage(), is("Microsoft SQL Server does not support multi-column IN condition."));
+			ex = assertThrowsExactly(UroborosqlRuntimeException.class, () -> query.notIn(keys));
+			assertThat(ex.getMessage(), is("Microsoft SQL Server does not support multi-column NOT IN condition."));
+
+			var update = agent.update(Product.class).set("productName", "B");
+			assertThrowsExactly(UroborosqlRuntimeException.class, () -> update.in(keys));
+			var delete = agent.delete(Product.class);
+			assertThrowsExactly(UroborosqlRuntimeException.class, () -> delete.in(keys));
+
+			// 単一列のIN句は影響を受けない
+			assertThat(agent.query(Product.class).in("productId", List.of(1, 2)).count(), is(0L));
+		}
 	}
 
 	/**

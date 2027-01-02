@@ -334,6 +334,12 @@ abstract class AbstractExtractionCondition<T extends ExtractionCondition<T>> imp
 	 */
 	@SuppressWarnings("unchecked")
 	private <V> T addMultiColumnInCondition(final String operator, final Iterable<V> valueList) {
+		var dialect = agent().getSqlConfig().getDialect();
+		if (!dialect.supportsMultiColumnIn()) {
+			throw new UroborosqlRuntimeException(
+					dialect.getDatabaseName() + " does not support multi-column " + operator + " condition.");
+		}
+
 		// valueListの走査は1回に限定する（Stream由来など1回しか走査できないIterableも受け付けるため）
 		Class<?> beanType = null;
 		List<Field> fields = null;

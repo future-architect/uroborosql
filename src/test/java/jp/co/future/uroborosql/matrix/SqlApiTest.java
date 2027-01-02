@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import jp.co.future.uroborosql.bean.ProductKey;
 import jp.co.future.uroborosql.exception.UroborosqlRuntimeException;
 import jp.co.future.uroborosql.model.Product;
 
@@ -274,6 +275,49 @@ class SqlApiTest extends AbstractMatrixTest {
 					.param("version_no", 1)
 					.count();
 		});
+	}
+
+	/**
+	 * 複数列に対するIN句のテストケース。
+	 * サポートするDBではエンティティAPI、SQL APIともに行値の組み合わせで検索できること、
+	 * サポートしないDBではエンティティAPIが呼び出し時点で例外をスローし、SQL APIはDBのエラーになることを確認
+	 */
+	@Test
+	void testMultiColumnIn() throws Exception {
+		truncateTable("PRODUCT");
+		for (var i = 1; i <= 3; i++) {
+			var product = new Product();
+			product.setProductName("商品" + i);
+			product.setProductKanaName("ショウヒン" + i);
+			product.setJanCode(String.format("123456789%04d", i));
+			product.setProductDescription("商品" + i + "説明");
+			product.setVersionNo(1);
+			agent.insert(product);
+		}
+		agent.commit();
+		var ids = agent.query(Product.class).asc("product_id").stream()
+				.map(Product::getProductId)
+				.collect(Collectors.toList());
+		// 2件目は列ごとには存在する値だが、組み合わせとしては存在しない
+		var keys = List.of(new ProductKey(ids.get(0), "商品1"), new ProductKey(ids.get(1), "商品3"));
+		var sql = "select PRODUCT_ID from PRODUCT where (PRODUCT_ID, PRODUCT_NAME) in /*keys*/((1, 'a'))";
+
+		if (config.getDialect().supportsMultiColumnIn()) {
+			assertThat(agent.query(Product.class).in(keys).stream()
+					.map(Product::getProductId)
+					.collect(Collectors.toList()), is(List.of(ids.get(0))));
+			assertThat(agent.query(Product.class).notIn(keys).asc("product_id").stream()
+					.map(Product::getProductId)
+					.collect(Collectors.toList()), is(ids.subList(1, 3)));
+			assertThat(agent.queryWith(sql).param("keys", keys).collect().size(), is(1));
+		} else {
+			Assertions.assertThrowsExactly(UroborosqlRuntimeException.class,
+					() -> agent.query(Product.class).in(keys));
+			Assertions.assertThrowsExactly(UroborosqlRuntimeException.class,
+					() -> agent.query(Product.class).notIn(keys));
+			Assertions.assertThrows(UroborosqlRuntimeException.class,
+					() -> agent.queryWith(sql).param("keys", keys).collect());
+		}
 	}
 
 	/**
